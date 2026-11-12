@@ -1,0 +1,1834 @@
+<?php
+// ============================================================
+// SESI / INDEX.PHP - GREENTECH & AI COMPETITION THEME
+// ============================================================
+
+require "../includes/auth.php";
+require "../config/database.php";
+
+$title = "Sesi Pertandingan";
+$kategori = $_GET['kategori'] ?? '';
+
+// ============================================================
+// MAPPING KATEGORI
+// ============================================================
+$kategoriMap = [
+    'fastbuilding-sd' => [
+        'table' => 'fast_building_sd',
+        'nama'  => 'Fast Building SD',
+        'type'  => 'fastbuilding'
+    ],
+    'fastbuilding-tk' => [
+        'table' => 'fast_building_tk',
+        'nama'  => 'Fast Building TK',
+        'type'  => 'fastbuilding'
+    ],
+    'line-follower' => [
+        'table' => 'line_follower',
+        'nama'  => 'Line Follower | 12-18 Tahun',
+        'type'  => 'line_follower'
+    ],
+    'innovative-challenge' => [
+        'table' => 'innovative_challenge',
+        'nama'  => 'Innovative Challenge',
+        'type'  => 'innovative'
+    ],
+    'creative-innovation-sd' => [
+        'table' => 'creative_innovation_sd',
+        'nama'  => 'Creative Innovation Tingkat SD/MI',
+        'type'  => 'creative'
+    ],
+    'creative-innovation-smp' => [
+        'table' => 'creative_innovation_smp',
+        'nama'  => 'Creative Innovation Tingkat SMP',
+        'type'  => 'creative'
+    ],
+    'creative-innovation-sma' => [
+        'table' => 'creative_innovation_sma',
+        'nama'  => 'Creative Innovation Tingkat SMA/MA',
+        'type'  => 'creative_sma'
+    ],
+    'coding-scratch-sd' => [
+        'table' => 'coding_scratch_sd',
+        'nama'  => 'Coding Scratch SD',
+        'type'  => 'coding_scratch'
+    ],
+    'sumo-1kg' => [
+        'table' => 'sumo_1kg',
+        'nama'  => 'Sumo 1 Kg',
+        'type'  => 'match'
+    ],
+    'sumo-basic' => [
+        'table' => 'sumo_basic',
+        'nama'  => 'Sumo Basic',
+        'type'  => 'match'
+    ],
+    'robot-soccer-junior' => [
+        'table' => 'robot_soccer_junior',
+        'nama'  => 'Robot Soccer Junior Tingkat SD/MI',
+        'type'  => 'match'
+    ],
+    'robot-soccer-open-senior' => [
+        'table' => 'robot_soccer_open_senior',
+        'nama'  => 'Robot Soccer Open Senior | 12-18 Tahun',
+        'type'  => 'match'
+    ]
+];
+
+// ============================================================
+// VALIDASI KATEGORI
+// ============================================================
+if ($kategori !== '' && !isset($kategoriMap[$kategori])) {
+    http_response_code(404);
+    die("Kategori sesi tidak ditemukan.");
+}
+
+// ============================================================
+// PROSES UPDATE DATA (POST)
+// ============================================================
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
+    $dataKategori = $kategoriMap[$kategori];
+    $table        = $dataKategori['table'];
+    $type         = $dataKategori['type'];
+    $action       = $_POST['action'] ?? '';
+    $id           = (int)($_POST['id'] ?? 0);
+
+    // --------------------------------------------------------
+    // UPDATE FAST BUILDING (Hanya Kecepatan & Ketepatan)
+    // --------------------------------------------------------
+    if ($action === 'update_fastbuilding' && $id > 0) {
+        $sesi      = trim($_POST['sesi_pertandingan'] ?? '');
+        $kecepatan = (float)($_POST['kecepatan'] ?? 0);
+        $ketepatan = (float)($_POST['ketepatan'] ?? 0);
+
+        $skorAkhir = ($kecepatan + $ketepatan) / 2;
+
+        $stmt = $conn->prepare(
+            "UPDATE {$table} 
+             SET sesi_pertandingan = ?, kecepatan = ?, ketepatan = ?, skor_akhir = ? 
+             WHERE id = ?"
+        );
+        $stmt->bind_param("sdddi", $sesi, $kecepatan, $ketepatan, $skorAkhir, $id);
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE LINE FOLLOWER
+    // --------------------------------------------------------
+    if ($action === 'update_line_follower' && $id > 0) {
+        $sesi          = trim($_POST['sesi_pertandingan'] ?? '');
+        $waktuTercepat = (float)($_POST['waktu_tercepat'] ?? 0);
+        $jumlahPoin    = (float)($_POST['jumlah_poin'] ?? 0);
+        $skorAkhir     = $jumlahPoin;
+
+        $stmt = $conn->prepare(
+            "UPDATE {$table} 
+             SET sesi_pertandingan = ?, waktu_tercepat = ?, jumlah_poin = ?, skor_akhir = ? 
+             WHERE id = ?"
+        );
+        $stmt->bind_param("sdddi", $sesi, $waktuTercepat, $jumlahPoin, $skorAkhir, $id);
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE INNOVATIVE CHALLENGE
+    // --------------------------------------------------------
+    if ($action === 'update_innovative' && $id > 0) {
+        $sesi                 = trim($_POST['sesi_pertandingan'] ?? '');
+        $ketepatanWiring      = (float)($_POST['ketepatan_wiring'] ?? 0);
+        $inovatif             = (float)($_POST['inovatif'] ?? 0);
+        $kecepatanProgramming = (float)($_POST['kecepatan_programming'] ?? 0);
+        $ketepatanProgramming = (float)($_POST['ketepatan_programming'] ?? 0);
+        $demoPresentasi       = (float)($_POST['demo_presentasi'] ?? 0);
+
+        $skorAkhir = ($ketepatanWiring * 0.20) + ($inovatif * 0.25) + ($kecepatanProgramming * 0.15) + ($ketepatanProgramming * 0.15) + ($demoPresentasi * 0.25);
+
+        $stmt = $conn->prepare(
+            "UPDATE {$table} 
+             SET sesi_pertandingan = ?, ketepatan_wiring = ?, inovatif = ?, kecepatan_programming = ?, ketepatan_programming = ?, demo_presentasi = ?, skor_akhir = ? 
+             WHERE id = ?"
+        );
+        $stmt->bind_param("sddddddi", $sesi, $ketepatanWiring, $inovatif, $kecepatanProgramming, $ketepatanProgramming, $demoPresentasi, $skorAkhir, $id);
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE CREATIVE INNOVATION
+    // --------------------------------------------------------
+    if ($action === 'update_creative' && $id > 0) {
+        $sesi         = trim($_POST['sesi_pertandingan'] ?? '');
+        $orisinalitas = (float)($_POST['orisinalitas'] ?? 0);
+        $aplikatif    = (float)($_POST['aplikatif'] ?? 0);
+        $inovasi      = (float)($_POST['inovasi'] ?? 0);
+        $presentasi   = (float)($_POST['presentasi'] ?? 0);
+
+        $skorAkhir = ($orisinalitas * 0.25) + ($aplikatif * 0.25) + ($inovasi * 0.20) + ($presentasi * 0.30);
+
+        if ($type === 'creative_sma') {
+            $tema = trim($_POST['tema'] ?? '');
+            $stmt = $conn->prepare(
+                "UPDATE {$table} 
+                 SET sesi_pertandingan = ?, tema = ?, orisinalitas = ?, aplikatif = ?, inovasi = ?, presentasi = ?, skor_akhir = ? 
+                 WHERE id = ?"
+            );
+            $stmt->bind_param("ssdddddi", $sesi, $tema, $orisinalitas, $aplikatif, $inovasi, $presentasi, $skorAkhir, $id);
+        } else {
+            $stmt = $conn->prepare(
+                "UPDATE {$table} 
+                 SET sesi_pertandingan = ?, orisinalitas = ?, aplikatif = ?, inovasi = ?, presentasi = ?, skor_akhir = ? 
+                 WHERE id = ?"
+            );
+            $stmt->bind_param("sdddddi", $sesi, $orisinalitas, $aplikatif, $inovasi, $presentasi, $skorAkhir, $id);
+        }
+
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE CODING SCRATCH SD
+    // --------------------------------------------------------
+    if ($action === 'update_coding_scratch' && $id > 0) {
+        $sesi                  = trim($_POST['sesi_pertandingan'] ?? '');
+        $kreativitasInovasi   = (float)($_POST['kreativitas_inovasi'] ?? 0);
+        $penguasaanMateri     = (float)($_POST['penguasaan_materi'] ?? 0);
+        $kesesuaianTema       = (float)($_POST['kesesuaian_tema'] ?? 0);
+        $pemahamanProject     = (float)($_POST['pemahaman_project'] ?? 0);
+        $demonstrasiPresentasi = (float)($_POST['demonstrasi_presentasi'] ?? 0);
+
+        $skorAkhir = ($kreativitasInovasi * 0.20) + ($penguasaanMateri * 0.15) + ($kesesuaianTema * 0.15) + ($pemahamanProject * 0.35) + ($demonstrasiPresentasi * 0.15);
+
+        $stmt = $conn->prepare(
+            "UPDATE {$table} 
+             SET sesi_pertandingan = ?, kreativitas_inovasi = ?, penguasaan_materi = ?, kesesuaian_tema = ?, pemahaman_project = ?, demonstrasi_presentasi = ?, skor_akhir = ? 
+             WHERE id = ?"
+        );
+        $stmt->bind_param("sddddddi", $sesi, $kreativitasInovasi, $penguasaanMateri, $kesesuaianTema, $pemahamanProject, $demonstrasiPresentasi, $skorAkhir, $id);
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE MATCH SUMO / SOCCER
+    // --------------------------------------------------------
+    if ($action === 'update_match' && $id > 0) {
+        $lawanId      = !empty($_POST['lawan_id']) ? (int)$_POST['lawan_id'] : null;
+        $sesi         = trim($_POST['sesi_pertandingan'] ?? '');
+        $skorPeserta  = (int)($_POST['skor_peserta'] ?? 0);
+        $skorLawan    = (int)($_POST['skor_lawan'] ?? 0);
+
+        if ($skorPeserta === 0 && $skorLawan === 0) {
+            $hasilTanding = 'Belum Bertanding';
+        } elseif ($skorPeserta > $skorLawan) {
+            $hasilTanding = 'Menang';
+        } elseif ($skorPeserta < $skorLawan) {
+            $hasilTanding = 'Kalah';
+        } else {
+            $hasilTanding = 'Seri';
+        }
+
+        $stmt = $conn->prepare(
+            "UPDATE {$table} 
+             SET lawan_id = ?, sesi_pertandingan = ?, skor_peserta = ?, skor_lawan = ?, hasil_tanding = ? 
+             WHERE id = ?"
+        );
+        $stmt->bind_param("isiisi", $lawanId, $sesi, $skorPeserta, $skorLawan, $hasilTanding, $id);
+        $stmt->execute();
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+}
+
+// ============================================================
+// HEADER & NAVBAR
+// ============================================================
+include "../includes/header.php";
+include "../includes/navbar.php";
+?>
+
+<style>
+:root{
+ --src-navy:#061a33;--src-blue:#0b4f8a;--src-blue2:#1677c8;
+ --src-gold:#d9a441;--src-gold2:#f3d58a;--src-green:#16a36a;
+ --src-bg:#f4f7fb;--src-card:#fff;--src-text:#142033;--src-muted:#6b778c;
+ --src-border:#dfe6ef;--src-shadow:0 12px 35px rgba(6,26,51,.08);
+}
+body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent 25%),radial-gradient(circle at 95% 5%,rgba(217,164,65,.08),transparent 24%),var(--src-bg);color:var(--src-text);}
+.card-greentech{background:rgba(255,255,255,.97);border:1px solid var(--src-border);border-radius:18px;box-shadow:var(--src-shadow);transition:.22s;color:var(--src-text);}
+.card-greentech-hover:hover{transform:translateY(-4px);border-color:rgba(22,119,200,.3);box-shadow:0 18px 38px rgba(6,26,51,.12);}
+.card-greentech .card-header{background:linear-gradient(180deg,#fff,#f8fafc);border-bottom:1px solid var(--src-border);padding:17px 22px;color:var(--src-navy);}
+.table-greentech{color:var(--src-text);border-color:var(--src-border);white-space:nowrap;}
+.table-greentech thead th{background:var(--src-navy);color:#fff;border-bottom:0;font-weight:750;text-transform:uppercase;font-size:11px;letter-spacing:.06em;padding:13px 12px;}
+.table-greentech tbody tr{border-bottom:1px solid var(--src-border);transition:.18s;background:#fff;}
+.table-greentech tbody tr:nth-child(even){background:#fbfcfe;}
+.table-greentech tbody tr:hover{background:#f2f8fd!important;}
+.badge-score{background:rgba(22,163,106,.1);color:#08734a;border:1px solid rgba(22,163,106,.2);font-weight:750;padding:6px 11px;border-radius:999px;font-size:12px;}
+.badge-vs{background:rgba(217,164,65,.12);color:#8a6418;border:1px solid rgba(217,164,65,.3);font-weight:750;padding:5px 10px;border-radius:999px;}
+.badge-match-score{background:rgba(22,119,200,.1);color:var(--src-blue);border:1px solid rgba(22,119,200,.2);font-weight:750;padding:6px 11px;border-radius:999px;}
+.btn-greentech-accent{background:linear-gradient(135deg,var(--src-gold),#b98320);border:none;color:#fff;font-weight:750;border-radius:10px;transition:.2s;box-shadow:0 6px 16px rgba(217,164,65,.18);}
+.btn-greentech-accent:hover{color:#fff;transform:translateY(-1px);box-shadow:0 9px 22px rgba(217,164,65,.27);}
+.btn-greentech-primary{background:linear-gradient(135deg,var(--src-blue2),var(--src-blue));border:none;color:#fff;font-weight:750;border-radius:10px;transition:.2s;box-shadow:0 6px 16px rgba(11,79,138,.16);}
+.btn-greentech-primary:hover{color:#fff;transform:translateY(-1px);box-shadow:0 9px 22px rgba(11,79,138,.25);}
+.btn-outline-greentech{border:1px solid var(--src-border);color:var(--src-navy);background:#fff;border-radius:10px;font-weight:650;transition:.2s;}
+.btn-outline-greentech:hover{border-color:var(--src-blue2);color:var(--src-blue);background:#f3f8fd;}
+.action-buttons-group{display:flex;flex-wrap:wrap;gap:7px;}
+.modal-greentech{background:#fff;border:1px solid var(--src-border);color:var(--src-text);border-radius:18px;box-shadow:0 25px 70px rgba(6,26,51,.2);}
+.modal-greentech .modal-header{background:linear-gradient(135deg,var(--src-navy),var(--src-blue));border:0;color:#fff;border-radius:18px 18px 0 0;}
+.modal-greentech .modal-footer{border-top:1px solid var(--src-border);background:#fafbfd;border-radius:0 0 18px 18px;}
+.form-control-greentech,.form-select-greentech{background:#fff;border:1px solid #d7e0eb;color:var(--src-text);border-radius:10px;min-height:42px;}
+.form-control-greentech:focus,.form-select-greentech:focus{background:#fff;border-color:var(--src-blue2);color:var(--src-text);box-shadow:0 0 0 3px rgba(22,119,200,.1);}
+.form-select-greentech option{background:#fff;color:var(--src-text);}
+.text-muted-greentech{color:var(--src-muted)!important;}
+.form-label{color:var(--src-text);font-weight:650;}
+.sesi-hero{position:relative;overflow:hidden;margin-bottom:25px;padding:28px 30px;border-radius:22px;color:#fff;background:linear-gradient(135deg,var(--src-navy),var(--src-blue));box-shadow:0 18px 45px rgba(6,26,51,.15);}
+.sesi-hero:before{content:"";position:absolute;width:300px;height:300px;right:-110px;top:-150px;border:42px solid rgba(217,164,65,.11);border-radius:50%;}
+.sesi-hero:after{content:"";position:absolute;width:180px;height:180px;left:-90px;bottom:-120px;border:28px solid rgba(22,163,106,.1);border-radius:50%;}
+.sesi-hero>*{position:relative;z-index:2;}
+.sesi-kicker{display:inline-flex;gap:8px;align-items:center;padding:6px 11px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(255,255,255,.08);color:var(--src-gold2);font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;}
+.sesi-hero h2{margin:9px 0 5px;font-weight:850;font-size:clamp(1.35rem,2.5vw,1.9rem);}
+.sesi-hero h2 span{color:var(--src-gold2);}
+.sesi-hero p{margin:0;color:rgba(255,255,255,.72);font-size:.9rem;}
+.sesi-card-title{color:#c62828!important;}
+.sesi-category{color:var(--src-blue);font-size:10px;letter-spacing:.08em;}
+.table-responsive{border-radius:0 0 18px 18px;}
+.pagination .page-link{border-color:var(--src-border);color:var(--src-navy);background:#fff;border-radius:8px;margin:0 2px;}
+.pagination .page-item.active .page-link{background:var(--src-blue);border-color:var(--src-blue);color:#fff;}
+@media(max-width:768px){.sesi-hero{padding:22px 18px;border-radius:17px}.action-buttons-group .btn{flex:1 1 auto;font-size:12px;padding:7px 10px}.table-greentech{min-width:850px;}}
+
+/* HASIL SUMO / SOCCER */
+.match-result-cell {
+    min-width: 150px;
+}
+.match-result-status {
+    display: inline-flex;
+    align-items: center;
+    max-width: 180px;
+    white-space: normal;
+    line-height: 1.25;
+    padding: 7px 10px;
+    border-radius: 999px;
+    font-weight: 800;
+}
+.match-result-status.not-started {
+    color: #64748b;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+}
+.match-result-status.winner-p1,
+.match-result-status.winner-p2 {
+    color: #0f6b48;
+    background: #eaf8f1;
+    border: 1px solid #b9e5d0;
+}
+.match-result-status.draw {
+    color: #7a5a14;
+    background: #fff7dd;
+    border: 1px solid #ead48b;
+}
+
+/* INLINE NILAI SEMUA KATEGORI */
+.inline-score-input,
+.inline-result-input {
+    color:#111827 !important;
+    -webkit-text-fill-color:#111827;
+    background:#fff !important;
+    border:1px solid #cbd5e1 !important;
+    border-radius:9px;
+    font-weight:700;
+    min-width:78px;
+}
+.inline-score-input:focus,
+.inline-result-input:focus {
+    color:#111827 !important;
+    -webkit-text-fill-color:#111827;
+    border-color:var(--src-blue2) !important;
+    box-shadow:0 0 0 3px rgba(22,119,200,.10);
+}
+.match-score-input { width:72px; min-width:60px; text-align:center; }
+.inline-result-input { min-width:130px; }
+.btn-save-inline { min-width:38px; height:34px; border-radius:9px; }
+.btn-save-inline.is-saving { opacity:.65; pointer-events:none; }
+.btn-save-inline.is-saved { background:linear-gradient(135deg,var(--src-green),#08734a); }
+
+/* TOMBOL SIMPAN NILAI - FAST BUILDING */
+.btn-save-fast-inline {
+    min-width: 38px;
+    height: 34px;
+    padding: 5px 9px;
+    border-radius: 9px;
+}
+.btn-save-fast-inline.is-saving {
+    opacity: .65;
+    pointer-events: none;
+}
+.btn-save-fast-inline.is-saved {
+    background: linear-gradient(135deg, var(--src-green), #08734a);
+}
+
+/* PERINGKAT OTOMATIS - FAST BUILDING */
+.badge-rank {
+    min-width: 42px;
+    padding: 7px 10px;
+    border-radius: 999px;
+    background: #eef3f8;
+    color: var(--src-navy);
+    border: 1px solid #d6e0ea;
+    font-weight: 800;
+}
+.badge-rank.rank-1 {
+    background: linear-gradient(135deg, #f3d58a, #d9a441);
+    color: #fff;
+    border-color: #d9a441;
+}
+.badge-rank.rank-2 {
+    background: #e5ebf2;
+    color: #344054;
+    border-color: #cbd5e1;
+}
+.badge-rank.rank-3 {
+    background: #ead3b9;
+    color: #704214;
+    border-color: #d8b28b;
+}
+
+/* AUTOSAVE NILAI FAST BUILDING */
+.inline-score-input.is-saving {
+    border-color: var(--src-gold) !important;
+    box-shadow: 0 0 0 3px rgba(217,164,65,.10);
+}
+.inline-score-input.is-saved {
+    border-color: var(--src-green) !important;
+    background: #f0fff8 !important;
+}
+.inline-score-input.is-error {
+    border-color: #dc3545 !important;
+    background: #fff5f5 !important;
+}
+
+/* INLINE SCORE EDIT - FAST BUILDING */
+.inline-score-input{
+    width:88px;
+    min-width:78px;
+    text-align:center;
+    font-weight:700;
+    color:#111827 !important;
+    -webkit-text-fill-color:#111827;
+    background:#ffffff;
+    border:1px solid #cbd5e1;
+    border-radius:9px;
+    padding:6px 7px;
+}
+.inline-score-input:not([readonly]){
+    color:#111827 !important;
+    -webkit-text-fill-color:#111827;
+    background:#fffdf5;
+    border-color:var(--src-gold);
+    box-shadow:0 0 0 3px rgba(217,164,65,.10);
+}
+.inline-score-input:focus{
+    color:#111827 !important;
+    -webkit-text-fill-color:#111827;
+    border-color:var(--src-blue2);
+    box-shadow:0 0 0 3px rgba(22,119,200,.10);
+    outline:none;
+}
+.btn-inline-edit-fast.is-editing{
+    background:linear-gradient(135deg,var(--src-green),#08734a);
+    box-shadow:0 6px 16px rgba(22,163,106,.20);
+}
+</style>
+
+<div class="container-fluid px-3 px-md-4 py-4">
+
+    <?php if ($kategori === ''): ?>
+
+        <!-- ======================================================
+             SEMUA KATEGORI (GRID VIEW)
+        ======================================================= -->
+        <div class="sesi-hero">
+            <div class="sesi-kicker"><i class="fas fa-trophy"></i> SUKABUMI ROBOTIC COMPETITION 2026</div>
+            <h2>⏱️ Sesi <span>Pertandingan</span></h2>
+            <p>Kelola sesi, penilaian, dan hasil kompetisi SRC 2026 · GreenTech &amp; AI.</p>
+        </div>
+
+        <div class="mb-4">
+            <h2 class="fw-bold sesi-card-title mb-1">
+                Semua Sesi Pertandingan
+            </h2>
+            <p class="text-muted-greentech">
+                Pilih kategori untuk melihat detail sesi dan mengelola penilaian.
+            </p>
+        </div>
+
+        <div class="row g-3">
+            <?php foreach ($kategoriMap as $slug => $item): ?>
+                <div class="col-md-6 col-lg-4">
+                    <div class="card card-greentech card-greentech-hover h-100">
+                        <div class="card-body d-flex flex-column justify-content-between p-4">
+                            <div>
+                                <div class="text-muted-greentech small text-uppercase fw-bold mb-1">
+                                    Kategori <?= strtoupper($item['type']) ?>
+                                </div>
+                                <h5 class="fw-bold text-white mb-3">
+                                    <?= htmlspecialchars($item['nama']) ?>
+                                </h5>
+                            </div>
+                            <div>
+                                <a href="index.php?kategori=<?= urlencode($slug) ?>" class="btn btn-greentech-primary w-100">
+                                    <i class="fas fa-stopwatch me-1"></i> Kelola Sesi
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+    <?php else: ?>
+
+        <?php
+        $dataKategori  = $kategoriMap[$kategori];
+        $table         = $dataKategori['table'];
+        $type          = $dataKategori['type'];
+        $judulKategori = $dataKategori['nama'];
+
+        // AMBIL DATA
+        $query = $conn->query("SELECT * FROM {$table} ORDER BY id ASC");
+
+        if (!$query) {
+            die("<div class='alert alert-danger bg-dark text-danger border-danger'>" . htmlspecialchars($conn->error) . "</div>");
+        }
+
+        $rows = [];
+        while ($row = $query->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        ?>
+
+        <!-- HEADER KATEGORI & ACTION BUTTONS -->
+        <div class="sesi-hero">
+            <div class="sesi-kicker"><i class="fas fa-stopwatch"></i> SRC 2026 · SESI &amp; PENILAIAN</div>
+            <h2>⚡ <span><?= htmlspecialchars($judulKategori) ?></span></h2>
+            <p>Kelola jadwal sesi, penilaian, dan hasil pertandingan secara terintegrasi.</p>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-lg-center flex-column flex-lg-row gap-3 mb-4">
+
+    <!-- JUDUL KATEGORI -->
+    <div class="page-section-title">
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="section-icon">
+                <i class="fas fa-stopwatch"></i>
+            </span>
+
+            <h2 class="fw-bold mb-0">
+                <?= htmlspecialchars($judulKategori) ?>
+            </h2>
+        </div>
+
+        <p class="text-muted-greentech mb-0 small">
+            Kelola jadwal sesi dan nilai hasil pertandingan SRC 2026.
+        </p>
+    </div>
+
+
+    <!-- ACTION BUTTONS -->
+    <div class="action-buttons-group d-flex flex-wrap gap-2">
+
+        <!-- IMPORT -->
+        <button
+            type="button"
+            class="btn btn-src-import"
+            data-bs-toggle="modal"
+            data-bs-target="#modalImportExcel"
+            title="Import Data Excel">
+            <i class="fas fa-file-import me-1"></i>
+            Import
+        </button>
+
+        <!-- EXPORT EXCEL -->
+        <a
+            href="helpers/export_excel.php?kategori=<?= urlencode($kategori) ?>"
+            class="btn btn-src-excel"
+            title="Export ke Excel">
+            <i class="fas fa-file-excel me-1"></i>
+            Excel
+        </a>
+
+        <!-- EXPORT PDF -->
+        <a
+            href="helpers/export_pdf.php?kategori=<?= urlencode($kategori) ?>"
+            class="btn btn-src-pdf"
+            target="_blank"
+            title="Export ke PDF">
+            <i class="fas fa-file-pdf me-1"></i>
+            PDF
+        </a>
+
+        <!-- KEMBALI -->
+        <a
+            href="index.php"
+            class="btn btn-src-back"
+            title="Kembali ke Semua Sesi">
+            <i class="fas fa-arrow-left me-1"></i>
+            Semua Sesi
+        </a>
+
+    </div>
+
+</div>
+
+        <!-- NOTIFIKASI -->
+        <?php if (($_GET['status'] ?? '') === 'updated'): ?>
+            <div class="alert alert-success bg-dark text-success border-success alert-dismissible fade show">
+                ✅ Data sesi & penilaian berhasil diperbarui.
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+
+        <!-- TABEL UTAMA -->
+        <div class="card card-greentech mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+                <h5 class="mb-0 fw-bold fs-6">📋 Sesi & Record Penilaian</h5>
+                <!-- SEARCH BAR -->
+                <div style="min-width: 220px;" class="w-100 w-md-auto">
+                    <input type="text" id="tableSearch" class="form-control form-control-greentech form-control-sm" placeholder="🔍 Cari nama peserta / sekolah...">
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+
+                    <?php if ($type === 'fastbuilding'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4" style="width:60px;">No</th>
+                                    <th>Nama Peserta</th>
+                                    <th>Sekolah</th>
+                                    <th>Sesi</th>
+                                    <th>Kecepatan</th>
+                                    <th>Ketepatan</th>
+                                    <th class="text-center" style="width:90px;">Simpan</th>
+                                    <th>Skor Akhir</th>
+                                    <th class="pe-4 text-center" style="width:90px;">Peringkat</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php foreach ($rows as $index => $row): ?>
+                                    <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm inline-score-input"
+                                                data-field="kecepatan" value="<?= htmlspecialchars((string)($row['kecepatan'] ?? 0), ENT_QUOTES) ?>"
+                                                min="0" max="100" step="0.01" data-id="<?= $row['id'] ?>">
+                                        </td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm inline-score-input"
+                                                data-field="ketepatan" value="<?= htmlspecialchars((string)($row['ketepatan'] ?? 0), ENT_QUOTES) ?>"
+                                                min="0" max="100" step="0.01" data-id="<?= $row['id'] ?>">
+                                        </td>
+                                        <td class="text-center">
+                                            <button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline"
+                                                data-action="update_fastbuilding" data-id="<?= $row['id'] ?>" title="Simpan">
+                                                <i class="fas fa-save"></i>
+                                            </button>
+                                        </td>
+                                        <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="9" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+
+                    <?php elseif ($type === 'line_follower'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead><tr>
+                                <th class="ps-4" style="width:60px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th>Waktu Tercepat</th><th>Jumlah Poin</th><th class="text-center" style="width:90px;">Simpan</th>
+                                <th>Skor Akhir</th><th class="pe-4 text-center" style="width:90px;">Peringkat</th>
+                            </tr></thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php foreach ($rows as $index => $row): ?>
+                                    <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="waktu_tercepat" value="<?= htmlspecialchars((string)($row['waktu_tercepat'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="jumlah_poin" value="<?= htmlspecialchars((string)($row['jumlah_poin'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
+                                        <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_line_follower" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
+                                        <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="9" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+
+                    <?php elseif ($type === 'innovative'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead><tr>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th>Wiring<br><small>20%</small></th><th>Inovatif<br><small>25%</small></th><th>Kec. Prog<br><small>15%</small></th>
+                                <th>Ket. Prog<br><small>15%</small></th><th>Demo<br><small>25%</small></th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                            </tr></thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php foreach ($rows as $index => $row): ?>
+                                    <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="ketepatan_wiring" value="<?= $row['ketepatan_wiring'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="inovatif" value="<?= $row['inovatif'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kecepatan_programming" value="<?= $row['kecepatan_programming'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="ketepatan_programming" value="<?= $row['ketepatan_programming'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="demo_presentasi" value="<?= $row['demo_presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_innovative" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
+                                        <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="12" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+
+                    <?php elseif ($type === 'creative' || $type === 'creative_sma'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead><tr>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <?php if ($type === 'creative_sma'): ?><th>Tema</th><?php endif; ?>
+                                <th>Orisinalitas<br><small>25%</small></th><th>Aplikatif<br><small>25%</small></th>
+                                <th>Inovasi<br><small>20%</small></th><th>Presentasi<br><small>30%</small></th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                            </tr></thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php foreach ($rows as $index => $row): ?>
+                                    <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <?php if ($type === 'creative_sma'): ?><td><?= htmlspecialchars($row['tema'] ?? '-') ?></td><?php endif; ?>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="orisinalitas" value="<?= $row['orisinalitas'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="aplikatif" value="<?= $row['aplikatif'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="inovasi" value="<?= $row['inovasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="presentasi" value="<?= $row['presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_creative" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
+                                        <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="<?= $type === 'creative_sma' ? 12 : 11 ?>" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+
+                    <?php elseif ($type === 'coding_scratch'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead><tr>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th>Kreativitas<br><small>20%</small></th><th>Materi<br><small>15%</small></th><th>Tema<br><small>15%</small></th>
+                                <th>Project<br><small>35%</small></th><th>Presentasi<br><small>15%</small></th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                            </tr></thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php foreach ($rows as $index => $row): ?>
+                                    <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kreativitas_inovasi" value="<?= $row['kreativitas_inovasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="penguasaan_materi" value="<?= $row['penguasaan_materi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kesesuaian_tema" value="<?= $row['kesesuaian_tema'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="pemahaman_project" value="<?= $row['pemahaman_project'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="demonstrasi_presentasi" value="<?= $row['demonstrasi_presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
+                                        <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_coding_scratch" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
+                                        <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="12" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+
+                    <?php elseif ($type === 'match'): ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead><tr>
+                                <th class="ps-4" style="width:60px;">Match</th>
+                                <th>Peserta 1</th><th>Sekolah</th><th class="text-center">VS</th>
+                                <th>Peserta 2</th><th>Sekolah</th><th>Sesi</th><th>Skor</th><th>Hasil</th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th class="pe-4 text-center">Peringkat</th>
+                            </tr></thead>
+                            <tbody>
+                            <?php if (count($rows) > 0): ?>
+                                <?php
+                                $nomorMatch = 1;
+                                for ($i = 0; $i < count($rows); $i += 2):
+                                    $peserta1 = $rows[$i];
+                                    $peserta2 = $rows[$i + 1] ?? null;
+                                ?>
+                                    <tr data-sesi="<?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                        <td class="ps-4 row-number">#<?= $nomorMatch++ ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($peserta1['nama_peserta']) ?></strong></td>
+                                        <td><?= htmlspecialchars($peserta1['sekolah']) ?></td>
+                                        <td class="text-center"><?php if ($peserta2): ?><span class="badge badge-vs">VS</span><?php else: ?><span class="badge bg-secondary">BYE</span><?php endif; ?></td>
+                                        <td><?= $peserta2 ? '<strong class="sesi-card-title">' . htmlspecialchars($peserta2['nama_peserta']) . '</strong>' : '-' ?></td>
+                                        <td><?= $peserta2 ? htmlspecialchars($peserta2['sekolah']) : '-' ?></td>
+                                        <td><?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td>
+                                            <?php if ($peserta2): ?>
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <input type="number" min="0" step="1" class="form-control form-control-sm inline-score-input match-score-input" data-field="skor_peserta" value="<?= (int)($peserta1['skor_peserta'] ?? 0) ?>">
+                                                    <span class="fw-bold">-</span>
+                                                    <input type="number" min="0" step="1" class="form-control form-control-sm inline-score-input match-score-input" data-field="skor_lawan" value="<?= (int)($peserta1['skor_lawan'] ?? 0) ?>">
+                                                </div>
+                                            <?php else: ?>-<?php endif; ?>
+                                        </td>
+                                        <td class="match-result-cell">
+                                            <?php if ($peserta2): ?>
+                                                <?php
+                                                    $skor1 = (int)($peserta1['skor_peserta'] ?? 0);
+                                                    $skor2 = (int)($peserta1['skor_lawan'] ?? 0);
+
+                                                    $statusAwal = trim((string)($peserta1['hasil_tanding'] ?? ''));
+
+                                                    if ($statusAwal === '' || $statusAwal === 'Belum Bertanding' || ($skor1 === 0 && $skor2 === 0)) {
+                                                        $hasilTampil = 'Belum Bertanding';
+                                                        $hasilClass = 'not-started';
+                                                    } elseif ($skor1 > $skor2) {
+                                                        $hasilTampil = 'Menang';
+                                                        $hasilClass = 'winner-p1';
+                                                    } elseif ($skor2 > $skor1) {
+                                                        $hasilTampil = 'Menang';
+                                                        $hasilClass = 'winner-p2';
+                                                    } else {
+                                                        $hasilTampil = 'Seri';
+                                                        $hasilClass = 'draw';
+                                                    }
+                                                ?>
+                                                <span class="badge match-winner <?= $hasilClass ?>">
+                                                    <?php if ($hasilClass === 'winner-p1' || $hasilClass === 'winner-p2'): ?>
+                                                        <i class="fas fa-trophy me-1"></i>
+                                                    <?php elseif ($hasilClass === 'not-started'): ?>
+                                                        <i class="fas fa-clock me-1"></i>
+                                                    <?php endif; ?>
+                                                    <?= htmlspecialchars($hasilTampil) ?>
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="badge bg-secondary">BYE</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <?php if ($peserta2): ?>
+                                                <button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline"
+                                                    data-action="update_match" data-id="<?= $peserta1['id'] ?>"
+                                                    data-lawan-id="<?= $peserta2['id'] ?>"><i class="fas fa-save"></i></button>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
+                                    </tr>
+                                <?php endfor; ?>
+                            <?php else: ?>
+                                <tr class="no-data"><td colspan="11" class="text-center py-5 text-muted-greentech">Belum ada pertandingan di kategori ini.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    <?php endif; ?>
+
+                </div>
+            </div>
+            <!-- PAGINATION FOOTER -->
+            <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2 py-3">
+                <div class="text-muted-greentech small" id="tableInfo">Showing 0 to 0 of 0 entries</div>
+                <nav>
+                    <ul class="pagination pagination-sm mb-0" id="tablePagination">
+                        <!-- Rendered via JS -->
+                    </ul>
+                </nav>
+            </div>
+        </div>
+
+        <!-- MODALS (Fast Building, Line, Innovative, Creative, Coding, Match) -->
+        <?php if ($type === 'fastbuilding'): ?>
+            <div class="modal fade" id="modalFast" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">⚙️ Penilaian Fast Building</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_fastbuilding">
+                                <input type="hidden" name="id" id="fast_id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-muted-greentech">Nama Peserta</label>
+                                    <input type="text" id="fast_nama" class="form-control form-control-greentech" readonly>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="fast_sesi" class="form-control form-control-greentech">
+                                </div>
+                                <div class="row g-3 mb-2">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Kecepatan (0-100)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="kecepatan" id="fast_kecepatan" class="form-control form-control-greentech" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Ketepatan (0-100)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="ketepatan" id="fast_ketepatan" class="form-control form-control-greentech" required>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Penilaian</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($type === 'line_follower'): ?>
+            <div class="modal fade" id="modalLine" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">🏎️ Penilaian Line Follower</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_line_follower">
+                                <input type="hidden" name="id" id="line_id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-muted-greentech">Nama Peserta</label>
+                                    <input type="text" id="line_nama" class="form-control form-control-greentech" readonly>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="line_sesi" class="form-control form-control-greentech">
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Waktu Tercepat (Detik)</label>
+                                        <input type="number" step="0.01" min="0" name="waktu_tercepat" id="line_waktu" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Jumlah Poin</label>
+                                        <input type="number" step="0.01" min="0" name="jumlah_poin" id="line_poin" class="form-control form-control-greentech">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Penilaian</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($type === 'innovative'): ?>
+            <div class="modal fade" id="modalInnovative" tabindex="-1">
+                <div class="modal-dialog modal-lg modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">💡 Penilaian Innovative Challenge</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_innovative">
+                                <input type="hidden" name="id" id="innovative_id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-muted-greentech">Nama Peserta</label>
+                                    <input type="text" id="innovative_nama" class="form-control form-control-greentech" readonly>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="innovative_sesi" class="form-control form-control-greentech">
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Ketepatan Wiring (20%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="ketepatan_wiring" id="innovative_wiring" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Inovatif (25%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="inovatif" id="innovative_inovatif" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Kecepatan Programming (15%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="kecepatan_programming" id="innovative_kecepatan_programming" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Ketepatan Programming (15%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="ketepatan_programming" id="innovative_ketepatan_programming" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label">Demo Robot / Presentasi (25%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="demo_presentasi" id="innovative_demo" class="form-control form-control-greentech">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Penilaian</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($type === 'creative' || $type === 'creative_sma'): ?>
+            <div class="modal fade" id="modalCreative" tabindex="-1">
+                <div class="modal-dialog modal-lg modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">🎨 Penilaian Creative Innovation</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_creative">
+                                <input type="hidden" name="id" id="creative_id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-muted-greentech">Nama Peserta</label>
+                                    <input type="text" id="creative_nama" class="form-control form-control-greentech" readonly>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="creative_sesi" class="form-control form-control-greentech">
+                                </div>
+
+                                <?php if ($type === 'creative_sma'): ?>
+                                    <div class="mb-3">
+                                        <label class="form-label">Tema Project</label>
+                                        <input type="text" name="tema" id="creative_tema" class="form-control form-control-greentech">
+                                    </div>
+                                <?php endif; ?>
+
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Orisinalitas (25%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="orisinalitas" id="creative_orisinalitas" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Aplikatif (25%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="aplikatif" id="creative_aplikatif" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Inovasi (20%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="inovasi" id="creative_inovasi" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Presentasi (30%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="presentasi" id="creative_presentasi" class="form-control form-control-greentech">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Penilaian</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($type === 'coding_scratch'): ?>
+            <div class="modal fade" id="modalCoding" tabindex="-1">
+                <div class="modal-dialog modal-lg modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">💻 Penilaian Coding Scratch SD</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_coding_scratch">
+                                <input type="hidden" name="id" id="coding_id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-muted-greentech">Nama Peserta</label>
+                                    <input type="text" id="coding_nama" class="form-control form-control-greentech" readonly>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="coding_sesi" class="form-control form-control-greentech">
+                                </div>
+
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Kreativitas & Inovasi (20%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="kreativitas_inovasi" id="coding_kreativitas" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Penguasaan Materi (15%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="penguasaan_materi" id="coding_penguasaan" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Kesesuaian Tema (15%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="kesesuaian_tema" id="coding_tema" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Pemahaman Project (35%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="pemahaman_project" id="coding_pemahaman" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label">Demonstrasi / Presentasi (15%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="demonstrasi_presentasi" id="coding_demonstrasi" class="form-control form-control-greentech">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Penilaian</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($type === 'match'): ?>
+            <div class="modal fade" id="modalMatch" tabindex="-1">
+                <div class="modal-dialog modal-lg modal-dialog-centered">
+                    <div class="modal-content modal-greentech">
+                        <form method="POST">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">🥊 Edit Hasil Pertandingan</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="action" value="update_match">
+                                <input type="hidden" name="id" id="match_id">
+                                <input type="hidden" name="lawan_id" id="match_lawan_id">
+
+                                <div class="row align-items-center mb-3">
+                                    <div class="col-md-5">
+                                        <label class="form-label text-muted-greentech">Peserta 1</label>
+                                        <input type="text" id="match_peserta1" class="form-control form-control-greentech" readonly>
+                                    </div>
+                                    <div class="col-md-2 text-center pt-3">
+                                        <span class="badge badge-vs fs-5">VS</span>
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label text-muted-greentech">Peserta 2</label>
+                                        <input type="text" id="match_peserta2" class="form-control form-control-greentech" readonly>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Sesi Pertandingan</label>
+                                    <input type="text" name="sesi_pertandingan" id="match_sesi" class="form-control form-control-greentech">
+                                </div>
+
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Skor Peserta 1</label>
+                                        <input type="number" min="0" name="skor_peserta" id="match_skor1" class="form-control form-control-greentech">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Skor Peserta 2</label>
+                                        <input type="number" min="0" name="skor_lawan" id="match_skor2" class="form-control form-control-greentech">
+                                    </div>
+                                </div>
+
+                                <div class="mt-3">
+                                    <label class="form-label">Hasil Pertandingan</label>
+                                    <select name="hasil_tanding" id="match_hasil" class="form-select form-select-greentech">
+                                        <option value="">Belum Bertanding</option>
+                                        <option value="Peserta 1 Menang">Peserta 1 Menang</option>
+                                        <option value="Peserta 2 Menang">Peserta 2 Menang</option>
+                                        <option value="Seri">Seri</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-greentech-accent">Simpan Hasil</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+    <?php endif; ?>
+
+</div>
+
+<!-- ======================================================
+     MODAL IMPORT EXCEL
+======================================================= -->
+<?php if ($kategori !== ''): ?>
+    <div class="modal fade" id="modalImportExcel" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content modal-greentech">
+                <form action="import_excel.php?kategori=<?= urlencode($kategori) ?>" method="POST" enctype="multipart/form-data">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold"><i class="fas fa-file-import me-2"></i>Import Data Sesi & Nilai</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted-greentech small mb-3">
+                            Upload file Excel (.xlsx / .xls) untuk memperbarui data sesi & nilai kategori <strong><?= htmlspecialchars($judulKategori) ?></strong>.
+                        </p>
+                        <div class="mb-3">
+                            <label class="form-label">Pilih File Excel</label>
+                            <input type="file" name="excel_file" class="form-control form-control-greentech" accept=".xlsx, .xls" required>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-greentech-primary"><i class="fas fa-upload me-1"></i> Upload & Import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+<style>
+    /* =========================================================
+   SRC 2026 - PAGE TITLE & ACTION TOOLBAR
+   ========================================================= */
+
+.page-section-title {
+    min-width: 0;
+}
+
+.page-section-title h2 {
+    color: var(--src-navy);
+    font-size: 1.45rem;
+    letter-spacing: -.02em;
+}
+
+.section-icon {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    border-radius: 11px;
+
+    color: #fff;
+
+    background: linear-gradient(
+        135deg,
+        var(--src-blue-light),
+        var(--src-blue)
+    );
+
+    box-shadow:
+        0 6px 16px rgba(11,79,138,.18);
+}
+
+.page-section-title p {
+    margin-left: 48px;
+}
+
+
+/* =========================================================
+   ACTION BUTTONS
+   ========================================================= */
+
+.action-buttons-group {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.action-buttons-group .btn {
+    min-height: 40px;
+    padding: 8px 14px;
+
+    border-radius: 10px;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    white-space: nowrap;
+
+    transition: all .2s ease;
+}
+
+
+/* IMPORT */
+
+.btn-src-import {
+    color: #fff;
+    border: none;
+
+    background: linear-gradient(
+        135deg,
+        var(--src-blue-light),
+        var(--src-blue)
+    );
+
+    box-shadow:
+        0 5px 14px rgba(11,79,138,.16);
+}
+
+.btn-src-import:hover {
+    color: #fff;
+
+    transform: translateY(-2px);
+
+    box-shadow:
+        0 8px 20px rgba(11,79,138,.25);
+}
+
+
+/* EXCEL */
+
+.btn-src-excel {
+    color: #16875b;
+    background: #fff;
+
+    border: 1px solid rgba(22,163,106,.30);
+}
+
+.btn-src-excel:hover {
+    color: #fff;
+
+    background: var(--src-green);
+
+    border-color: var(--src-green);
+
+    transform: translateY(-2px);
+
+    box-shadow:
+        0 7px 18px rgba(22,163,106,.20);
+}
+
+
+/* PDF */
+
+.btn-src-pdf {
+    color: #c94b4b;
+    background: #fff;
+
+    border: 1px solid rgba(201,75,75,.28);
+}
+
+.btn-src-pdf:hover {
+    color: #fff;
+
+    background: #c94b4b;
+
+    border-color: #c94b4b;
+
+    transform: translateY(-2px);
+
+    box-shadow:
+        0 7px 18px rgba(201,75,75,.20);
+}
+
+
+/* BACK */
+
+.btn-src-back {
+    color: var(--src-navy);
+    background: #fff;
+
+    border: 1px solid var(--src-border);
+}
+
+.btn-src-back:hover {
+    color: var(--src-blue);
+
+    background: #f4f8fc;
+
+    border-color: rgba(22,119,200,.30);
+
+    transform: translateY(-2px);
+
+    box-shadow:
+        0 7px 18px rgba(6,26,51,.08);
+}
+
+
+/* =========================================================
+   MOBILE
+   ========================================================= */
+
+@media (max-width: 991.98px) {
+
+    .page-section-title {
+        width: 100%;
+    }
+
+    .action-buttons-group {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+}
+
+
+@media (max-width: 576px) {
+
+    .page-section-title h2 {
+        font-size: 1.2rem;
+    }
+
+    .section-icon {
+        width: 36px;
+        height: 36px;
+        flex-basis: 36px;
+    }
+
+    .page-section-title p {
+        margin-left: 44px;
+        font-size: 11px;
+    }
+
+    .action-buttons-group {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        width: 100%;
+    }
+
+    .action-buttons-group .btn {
+        width: 100%;
+    }
+
+}
+</style>
+<!-- ============================================================
+     JAVASCRIPT ALL MODALS, SEARCH & PAGINATION
+============================================================= -->
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+
+        // --- CLIENT-SIDE SEARCH & PAGINATION ---
+        const searchInput = document.getElementById('tableSearch');
+        const table = document.getElementById('dataTable');
+        
+        if (table) {
+            const tbody = table.querySelector('tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr:not(.no-data)'));
+            const paginationEl = document.getElementById('tablePagination');
+            const infoEl = document.getElementById('tableInfo');
+            
+            let currentPage = 1;
+            const rowsPerPage = 10;
+            let filteredRows = [...rows];
+
+            function renderTable() {
+                rows.forEach(r => r.style.display = 'none');
+
+                const totalRows = filteredRows.length;
+                const totalPages = Math.ceil(totalRows / rowsPerPage) || 1;
+
+                if (currentPage > totalPages) currentPage = totalPages;
+                if (currentPage < 1) currentPage = 1;
+
+                const start = (currentPage - 1) * rowsPerPage;
+                const end = start + rowsPerPage;
+                const currentRows = filteredRows.slice(start, end);
+
+                currentRows.forEach(r => r.style.display = '');
+
+                if (totalRows === 0) {
+                    infoEl.textContent = `Showing 0 to 0 of 0 entries`;
+                } else {
+                    infoEl.textContent = `Showing ${start + 1} to ${Math.min(end, totalRows)} of ${totalRows} entries`;
+                }
+
+                let paginationHtml = '';
+                paginationHtml += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
+                    <a class="page-link bg-dark border-secondary text-light" href="#" data-page="${currentPage - 1}">Prev</a>
+                </li>`;
+
+                for (let i = 1; i <= totalPages; i++) {
+                    if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
+                        paginationHtml += `<li class="page-item ${i === currentPage ? 'active' : ''}">
+                            <a class="page-link ${i === currentPage ? 'bg-success border-success text-dark fw-bold' : 'bg-dark border-secondary text-light'}" href="#" data-page="${i}">${i}</a>
+                        </li>`;
+                    } else if (i === currentPage - 2 || i === currentPage + 2) {
+                        paginationHtml += `<li class="page-item disabled"><span class="page-link bg-dark border-secondary text-muted">...</span></li>`;
+                    }
+                }
+
+                paginationHtml += `<li class="page-item ${currentPage === totalPages || totalPages === 0 ? 'disabled' : ''}">
+                    <a class="page-link bg-dark border-secondary text-light" href="#" data-page="${currentPage + 1}">Next</a>
+                </li>`;
+
+                paginationEl.innerHTML = paginationHtml;
+
+                paginationEl.querySelectorAll('a.page-link').forEach(link => {
+                    link.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        const p = parseInt(this.dataset.page);
+                        if (!isNaN(p)) {
+                            currentPage = p;
+                            renderTable();
+                        }
+                    });
+                });
+            }
+
+            if (searchInput) {
+                searchInput.addEventListener('input', function() {
+                    const query = this.value.toLowerCase().trim();
+                    filteredRows = rows.filter(row => {
+                        const text = row.textContent.toLowerCase();
+                        return text.includes(query);
+                    });
+                    currentPage = 1;
+                    renderTable();
+                });
+            }
+
+            renderTable();
+        }
+
+        // --- INLINE SAVE & PERINGKAT SEMUA KATEGORI ---
+        function updateMatchWinnerDisplay(row) {
+            const action = row.querySelector('.btn-save-inline')?.dataset.action || '';
+            if (action !== 'update_match') return;
+
+            const scoreInputs = row.querySelectorAll('.match-score-input');
+            const resultCell = row.querySelector('.match-result-cell');
+            if (scoreInputs.length < 2 || !resultCell) return;
+
+            const score1 = parseInt(scoreInputs[0].value, 10);
+            const score2 = parseInt(scoreInputs[1].value, 10);
+
+            // 0-0 dianggap belum bertanding.
+            if (Number.isNaN(score1) || Number.isNaN(score2) || (score1 === 0 && score2 === 0)) {
+                resultCell.innerHTML =
+                    '<span class="badge match-result-status not-started">' +
+                    '<i class="fas fa-clock me-1"></i>Belum Bertanding</span>';
+                return;
+            }
+
+            const nameCells = row.querySelectorAll('.sesi-card-title');
+            const name1 = nameCells[0]?.textContent.trim() || 'Peserta 1';
+            const name2 = nameCells[1]?.textContent.trim() || 'Peserta 2';
+
+            let label = 'Seri';
+            let cssClass = 'draw';
+
+            if (score1 > score2) {
+                label = 'Menang';
+                cssClass = 'winner-p1';
+            } else if (score2 > score1) {
+                label = 'Menang';
+                cssClass = 'winner-p2';
+            }
+
+            resultCell.innerHTML =
+                '<span class="badge match-result-status ' + cssClass + '">' +
+                (cssClass !== 'draw' ? '<i class="fas fa-trophy me-1"></i>' : '') +
+                escapeHtml(label) + '</span>';
+        }
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, function(ch) {
+                return {
+                    '&':'&amp;',
+                    '<':'&lt;',
+                    '>':'&gt;',
+                    '"':'&quot;',
+                    "'":'&#039;'
+                }[ch];
+            });
+        }
+
+        function getRowScore(row) {
+            const action = row.querySelector('.btn-save-inline')?.dataset.action || '';
+            const v = (field) => parseFloat(row.querySelector('[data-field="' + field + '"]')?.value || 0) || 0;
+
+            if (action === 'update_fastbuilding') {
+                return (v('kecepatan') + v('ketepatan')) / 2;
+            }
+            if (action === 'update_line_follower') {
+                return v('jumlah_poin');
+            }
+            if (action === 'update_innovative') {
+                return (v('ketepatan_wiring') * .20) +
+                       (v('inovatif') * .25) +
+                       (v('kecepatan_programming') * .15) +
+                       (v('ketepatan_programming') * .15) +
+                       (v('demo_presentasi') * .25);
+            }
+            if (action === 'update_creative') {
+                return (v('orisinalitas') * .25) +
+                       (v('aplikatif') * .25) +
+                       (v('inovasi') * .20) +
+                       (v('presentasi') * .30);
+            }
+            if (action === 'update_coding_scratch') {
+                return (v('kreativitas_inovasi') * .20) +
+                       (v('penguasaan_materi') * .15) +
+                       (v('kesesuaian_tema') * .15) +
+                       (v('pemahaman_project') * .35) +
+                       (v('demonstrasi_presentasi') * .15);
+            }
+            if (action === 'update_match') {
+                return v('skor_peserta');
+            }
+            return 0;
+        }
+
+        function updateAllRankings() {
+            const table = document.getElementById('dataTable');
+            if (!table) return;
+
+            const tbody = table.querySelector('tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr'))
+                .filter(row => row.querySelector('.badge-rank'));
+
+            rows.sort((a, b) => getRowScore(b) - getRowScore(a));
+
+            rows.forEach((row, index) => {
+                tbody.appendChild(row);
+                const rank = row.querySelector('.badge-rank');
+                if (rank) {
+                    const position = index + 1;
+                    rank.textContent = position;
+                    rank.classList.remove('rank-1','rank-2','rank-3');
+                    if (position === 1) rank.classList.add('rank-1');
+                    else if (position === 2) rank.classList.add('rank-2');
+                    else if (position === 3) rank.classList.add('rank-3');
+                }
+
+                const number = row.querySelector('.row-number');
+                if (number) number.textContent = index + 1;
+            });
+        }
+
+        function collectSaveData(row, action) {
+            const formData = new FormData();
+            formData.append('action', action);
+
+            const button = row.querySelector('.btn-save-inline');
+            formData.append('id', button?.dataset.id || '');
+
+            if (row.dataset.sesi !== undefined) {
+                formData.append('sesi_pertandingan', row.dataset.sesi);
+            }
+
+            const fields = row.querySelectorAll('[data-field]');
+            fields.forEach(function(input) {
+                // Hasil pertandingan ditentukan otomatis dari skor untuk Match.
+                if (action !== 'update_match' || input.dataset.field !== 'hasil_tanding') {
+                    formData.append(input.dataset.field, input.value);
+                }
+            });
+
+            if (action === 'update_match') {
+                formData.append('lawan_id', button?.dataset.lawanId || '');
+            }
+            return formData;
+        }
+
+        document.querySelectorAll('.btn-save-inline').forEach(function(button) {
+            button.addEventListener('click', function() {
+                const row = button.closest('tr');
+                const action = button.dataset.action;
+
+                // Validasi semua nilai numerik.
+                const numericInputs = row.querySelectorAll('input[type="number"]');
+                for (const input of numericInputs) {
+                    const value = parseFloat(input.value);
+                    if (Number.isNaN(value) || value < 0 || (input.max && value > parseFloat(input.max))) {
+                        alert('Periksa kembali nilai yang diinput.');
+                        input.focus();
+                        return;
+                    }
+                }
+
+                const score = getRowScore(row);
+                const badge = row.querySelector('.inline-skor-akhir');
+                if (badge) badge.textContent = score.toFixed(2);
+
+                button.classList.add('is-saving');
+                button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+
+                fetch(window.location.href.split('#')[0], {
+                    method: 'POST',
+                    body: collectSaveData(row, action),
+                    credentials: 'same-origin'
+                })
+                .then(function(response) {
+                    if (!response.ok) throw new Error('Gagal menyimpan');
+                    button.classList.remove('is-saving');
+                    button.classList.add('is-saved');
+                    button.innerHTML = '<i class="fas fa-check"></i>';
+
+                    // Hasil pemenang selalu ditentukan dari skor tertinggi.
+                    if (action === 'update_match') {
+                        updateMatchWinnerDisplay(row);
+                    }
+
+                    updateAllRankings();
+
+                    setTimeout(function() {
+                        button.classList.remove('is-saved');
+                        button.innerHTML = '<i class="fas fa-save"></i>';
+                    }, 900);
+                })
+                .catch(function() {
+                    button.classList.remove('is-saving');
+                    button.innerHTML = '<i class="fas fa-exclamation-triangle"></i>';
+                    setTimeout(function() {
+                        button.innerHTML = '<i class="fas fa-save"></i>';
+                    }, 1200);
+                });
+            });
+        });
+
+        // Enter = Simpan untuk seluruh kategori.
+        document.querySelectorAll('[data-field]').forEach(function(input) {
+            input.addEventListener('keydown', function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    const row = input.closest('tr');
+                    const save = row.querySelector('.btn-save-inline');
+                    if (save) save.click();
+                }
+            });
+        });
+
+        // Hitung/peringkat hanya setelah tombol simpan, lalu tampilkan ranking awal.
+        updateAllRankings();
+
+        // --- MODAL POPULATE SCRIPTS ---
+        document.querySelectorAll('.btn-edit-fast').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('fast_id').value = this.dataset.id;
+                document.getElementById('fast_nama').value = this.dataset.nama;
+                document.getElementById('fast_sesi').value = this.dataset.sesi;
+                document.getElementById('fast_kecepatan').value = this.dataset.kecepatan;
+                document.getElementById('fast_ketepatan').value = this.dataset.ketepatan;
+            });
+        });
+
+        document.querySelectorAll('.btn-edit-line').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('line_id').value = this.dataset.id;
+                document.getElementById('line_nama').value = this.dataset.nama;
+                document.getElementById('line_sesi').value = this.dataset.sesi;
+                document.getElementById('line_waktu').value = this.dataset.waktu;
+                document.getElementById('line_poin').value = this.dataset.poin;
+            });
+        });
+
+        document.querySelectorAll('.btn-edit-innovative').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('innovative_id').value = this.dataset.id;
+                document.getElementById('innovative_nama').value = this.dataset.nama;
+                document.getElementById('innovative_sesi').value = this.dataset.sesi;
+                document.getElementById('innovative_wiring').value = this.dataset.wiring;
+                document.getElementById('innovative_inovatif').value = this.dataset.inovatif;
+                document.getElementById('innovative_kecepatan_programming').value = this.dataset.kecepatanProgramming;
+                document.getElementById('innovative_ketepatan_programming').value = this.dataset.ketepatanProgramming;
+                document.getElementById('innovative_demo').value = this.dataset.demo;
+            });
+        });
+
+        document.querySelectorAll('.btn-edit-creative').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('creative_id').value = this.dataset.id;
+                document.getElementById('creative_nama').value = this.dataset.nama;
+                document.getElementById('creative_sesi').value = this.dataset.sesi;
+
+                const tema = document.getElementById('creative_tema');
+                if (tema) {
+                    tema.value = this.dataset.tema;
+                }
+
+                document.getElementById('creative_orisinalitas').value = this.dataset.orisinalitas;
+                document.getElementById('creative_aplikatif').value = this.dataset.aplikatif;
+                document.getElementById('creative_inovasi').value = this.dataset.inovasi;
+                document.getElementById('creative_presentasi').value = this.dataset.presentasi;
+            });
+        });
+
+        document.querySelectorAll('.btn-edit-coding').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('coding_id').value = this.dataset.id;
+                document.getElementById('coding_nama').value = this.dataset.nama;
+                document.getElementById('coding_sesi').value = this.dataset.sesi;
+                document.getElementById('coding_kreativitas').value = this.dataset.kreativitas;
+                document.getElementById('coding_penguasaan').value = this.dataset.penguasaan;
+                document.getElementById('coding_tema').value = this.dataset.tema;
+                document.getElementById('coding_pemahaman').value = this.dataset.pemahaman;
+                document.getElementById('coding_demonstrasi').value = this.dataset.demonstrasi;
+            });
+        });
+
+        document.querySelectorAll('.btn-edit-match').forEach(function(button) {
+            button.addEventListener('click', function() {
+                document.getElementById('match_id').value = this.dataset.id;
+                document.getElementById('match_lawan_id').value = this.dataset.lawanId;
+                document.getElementById('match_peserta1').value = this.dataset.peserta1;
+                document.getElementById('match_peserta2').value = this.dataset.peserta2;
+                document.getElementById('match_sesi').value = this.dataset.sesi;
+                document.getElementById('match_skor1').value = this.dataset.skor1;
+                document.getElementById('match_skor2').value = this.dataset.skor2;
+                document.getElementById('match_hasil').value = this.dataset.hasil;
+            });
+        });
+
+    });
+</script>
+
+<?php include "../includes/footer.php"; ?>
