@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/../includes/participant_actions.php';
 
 $title = "Robot Soccer Open Senior - Knockout";
 
@@ -84,12 +86,15 @@ if ($stmtBye) {
 $sql = "
     SELECT
         km.*,
+        TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS waktu_mulai,
         t1.nama_peserta AS team1,
         t1.sekolah AS sekolah1,
         t2.nama_peserta AS team2,
         t2.sekolah AS sekolah2,
         w.nama_peserta AS winner
     FROM knockout_matches km
+    LEFT JOIN match_schedule_times smt
+        ON smt.source = 'knockout' AND smt.category_key = km.kategori AND smt.match_id = km.id
     LEFT JOIN {$tablePeserta} t1 ON km.team1_id = t1.id
     LEFT JOIN {$tablePeserta} t2 ON km.team2_id = t2.id
     LEFT JOIN {$tablePeserta} w  ON km.winner_id = w.id
@@ -334,6 +339,13 @@ function seniorRoundTitle($round, $totalRounds) {
             Hasil pertandingan berhasil disimpan. Pemenang otomatis masuk ke babak berikutnya!
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
         </div>
+    <?php elseif (($_GET['status'] ?? '') === 'schedule_updated'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow">
+            Waktu mulai pertandingan berhasil disimpan.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
+        <div class="alert alert-danger">Format waktu mulai tidak valid; gunakan HH:MM.</div>
     <?php endif; ?>
 
     <?php if (($_GET['status'] ?? '') === 'draw'): ?>
@@ -410,6 +422,7 @@ function seniorRoundTitle($round, $totalRounds) {
                                         <div class="text-truncate" style="max-width: 170px;">
                                             <div class="fw-semibold small">
                                                 <?= !empty($m['team1']) ? htmlspecialchars($m['team1'], ENT_QUOTES, 'UTF-8') : '<span class="text-muted">TBD</span>' ?>
+                                                <?= participantEditAction((int) $m['team1_id'], $tablePeserta, 'soccersenior') ?>
                                             </div>
                                             <?php if (!empty($m['sekolah1'])): ?>
                                                 <small class="d-block text-secondary opacity-75" style="font-size: 0.65rem;">
@@ -427,6 +440,7 @@ function seniorRoundTitle($round, $totalRounds) {
                                         <div class="text-truncate" style="max-width: 170px;">
                                             <div class="fw-semibold small">
                                                 <?= !empty($m['team2']) ? htmlspecialchars($m['team2'], ENT_QUOTES, 'UTF-8') : '<span class="text-muted">TBD</span>' ?>
+                                                <?= participantEditAction((int) $m['team2_id'], $tablePeserta, 'soccersenior') ?>
                                             </div>
                                             <?php if (!empty($m['sekolah2'])): ?>
                                                 <small class="d-block text-secondary opacity-75" style="font-size: 0.65rem;">
@@ -448,7 +462,10 @@ function seniorRoundTitle($round, $totalRounds) {
                                                 <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
                                                 <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="return_page" value="soccersenior.php">
+                                                <input type="hidden" name="match_source" value="knockout">
 
+                                                <label class="form-label small text-secondary mb-1" for="match-time-<?= (int) $m['id'] ?>">Waktu mulai</label>
+                                                <input type="time" id="match-time-<?= (int) $m['id'] ?>" name="waktu_mulai" class="form-control form-control-sm form-control-dark mb-2" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                                                 <div class="row g-2">
                                                     <div class="col-6">
                                                         <label class="form-label small text-secondary mb-1 text-truncate w-100" style="font-size: 0.7rem;">
@@ -466,6 +483,9 @@ function seniorRoundTitle($round, $totalRounds) {
 
                                                 <button type="submit" class="btn btn-greentech-success btn-sm w-100 mt-3 py-2">
                                                     <i class="fas fa-save me-1"></i> Simpan Hasil
+                                                </button>
+                                                <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm w-100 mt-2 py-2">
+                                                    <i class="fas fa-clock me-1"></i> Simpan Waktu
                                                 </button>
                                             </form>
                                         </div>

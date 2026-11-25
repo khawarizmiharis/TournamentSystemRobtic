@@ -17,6 +17,8 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/../includes/participant_actions.php';
 
 
 /*
@@ -301,12 +303,15 @@ include __DIR__ . '/../includes/navbar.php';
 $sql = "
     SELECT
         gm.*,
+        TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS waktu_mulai,
         t1.nama_peserta AS team1,
         t1.sekolah AS sekolah1,
         t2.nama_peserta AS team2,
         t2.sekolah AS sekolah2,
         w.nama_peserta AS winner
     FROM group_matches gm
+    LEFT JOIN match_schedule_times smt
+        ON smt.source = 'group' AND smt.category_key = gm.kategori AND smt.match_id = gm.id
     LEFT JOIN sumo_1kg t1 ON gm.team1_id = t1.id
     LEFT JOIN sumo_1kg t2 ON gm.team2_id = t2.id
     LEFT JOIN sumo_1kg w  ON gm.winner_id = w.id
@@ -355,12 +360,15 @@ $stmt->close();
 $sqlKnockout = "
     SELECT
         km.*,
+        TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS waktu_mulai,
         t1.nama_peserta AS team1,
         t1.sekolah AS sekolah1,
         t2.nama_peserta AS team2,
         t2.sekolah AS sekolah2,
         w.nama_peserta AS winner
     FROM knockout_matches km
+    LEFT JOIN match_schedule_times smt
+        ON smt.source = 'knockout' AND smt.category_key = km.kategori AND smt.match_id = km.id
     LEFT JOIN sumo_1kg t1 ON km.team1_id = t1.id
     LEFT JOIN sumo_1kg t2 ON km.team2_id = t2.id
     LEFT JOIN sumo_1kg w  ON km.winner_id = w.id
@@ -620,6 +628,13 @@ if ($stmtK) {
             Data pertandingan & Phase 2 berhasil diperbarui!
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
         </div>
+    <?php elseif (($_GET['status'] ?? '') === 'schedule_updated'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow">
+            Waktu mulai pertandingan berhasil disimpan.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
+        <div class="alert alert-danger">Format waktu mulai tidak valid; gunakan HH:MM.</div>
     <?php endif; ?>
 
     <!-- GROUP STAGE SECTION -->
@@ -659,7 +674,7 @@ if ($stmtK) {
                                     <tr>
                                         <td class="text-center fw-bold text-white"><?= $no++ ?></td>
                                         <td>
-                                            <div class="team-name"><?= htmlspecialchars($m['team1'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name"><?= htmlspecialchars($m['team1'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $m['team1_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($m['sekolah1'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($m['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -672,7 +687,7 @@ if ($stmtK) {
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="team-name"><?= htmlspecialchars($m['team2'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name"><?= htmlspecialchars($m['team2'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $m['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($m['sekolah2'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($m['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -708,13 +723,18 @@ if ($stmtK) {
                                                 <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="group_name" value="<?= htmlspecialchars($group, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="return_page" value="<?= htmlspecialchars(basename($_SERVER['PHP_SELF']), ENT_QUOTES, 'UTF-8') ?>">
+                                                <input type="hidden" name="match_source" value="group">
 
+                                                <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $m['score1'] ?>" min="0" required>
                                                 <span class="text-secondary small fw-bold">VS</span>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $m['score2'] ?>" min="0" required>
 
                                                 <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1">
                                                     <i class="fas fa-save"></i>
+                                                </button>
+                                                <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
+                                                    <i class="fas fa-clock"></i>
                                                 </button>
                                             </form>
                                         </td>
@@ -845,7 +865,7 @@ if ($stmtK) {
                                         <tr>
                                             <td class="text-center fw-bold text-info"><?= $index + 1 ?></td>
                                             <td>
-                                                <div class="team-name"><?= htmlspecialchars($semi['team1'] ?? ($index === 0 ? 'Juara Group A' : 'Juara Group B'), ENT_QUOTES, 'UTF-8') ?></div>
+                                                <div class="team-name"><?= htmlspecialchars($semi['team1'] ?? ($index === 0 ? 'Juara Group A' : 'Juara Group B'), ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $semi['team1_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                                 <?php if (!empty($semi['sekolah1'])): ?>
                                                     <div class="team-school"><?= htmlspecialchars($semi['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
                                                 <?php endif; ?>
@@ -858,7 +878,7 @@ if ($stmtK) {
                                                 </div>
                                             </td>
                                             <td>
-                                                <div class="team-name"><?= htmlspecialchars($semi['team2'] ?? ($index === 0 ? 'Runner Up Group B' : 'Runner Up Group A'), ENT_QUOTES, 'UTF-8') ?></div>
+                                                <div class="team-name"><?= htmlspecialchars($semi['team2'] ?? ($index === 0 ? 'Runner Up Group B' : 'Runner Up Group A'), ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $semi['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                                 <?php if (!empty($semi['sekolah2'])): ?>
                                                     <div class="team-school"><?= htmlspecialchars($semi['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
                                                 <?php endif; ?>
@@ -867,10 +887,14 @@ if ($stmtK) {
                                                 <form action="update_knockout.php" method="POST" class="d-flex align-items-center justify-content-center gap-1">
                                                     <input type="hidden" name="id" value="<?= (int) $semi['id'] ?>">
                                                     <input type="hidden" name="return_page" value="<?= htmlspecialchars(basename($_SERVER['PHP_SELF']), ENT_QUOTES, 'UTF-8') ?>">
+                                                    <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($semi['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                     <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $semi['score1'] ?>" min="0" required>
                                                     <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $semi['score2'] ?>" min="0" required>
                                                     <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan">
                                                         <i class="fas fa-save"></i>
+                                                    </button>
+                                                    <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
+                                                        <i class="fas fa-clock"></i>
                                                     </button>
                                                 </form>
                                             </td>
@@ -913,7 +937,7 @@ if ($stmtK) {
                                 <tbody>
                                     <tr>
                                         <td>
-                                            <div class="team-name"><?= htmlspecialchars($j3['team1'] ?? 'Kalah SF 1', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name"><?= htmlspecialchars($j3['team1'] ?? 'Kalah SF 1', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $j3['team1_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($j3['sekolah1'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($j3['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -926,7 +950,7 @@ if ($stmtK) {
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="team-name"><?= htmlspecialchars($j3['team2'] ?? 'Kalah SF 2', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name"><?= htmlspecialchars($j3['team2'] ?? 'Kalah SF 2', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $j3['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($j3['sekolah2'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($j3['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -935,10 +959,14 @@ if ($stmtK) {
                                             <form action="update_knockout.php" method="POST" class="d-flex align-items-center justify-content-center gap-1">
                                                 <input type="hidden" name="id" value="<?= (int) $j3['id'] ?>">
                                                 <input type="hidden" name="return_page" value="<?= htmlspecialchars(basename($_SERVER['PHP_SELF']), ENT_QUOTES, 'UTF-8') ?>">
+                                                <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($j3['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $j3['score1'] ?>" min="0" required>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $j3['score2'] ?>" min="0" required>
                                                 <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan">
                                                     <i class="fas fa-save"></i>
+                                                </button>
+                                                <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
+                                                    <i class="fas fa-clock"></i>
                                                 </button>
                                             </form>
                                         </td>
@@ -973,7 +1001,7 @@ if ($stmtK) {
                                 <tbody>
                                     <tr>
                                         <td>
-                                            <div class="team-name text-warning fw-bold"><?= htmlspecialchars($fn['team1'] ?? 'Menang SF 1', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name text-warning fw-bold"><?= htmlspecialchars($fn['team1'] ?? 'Menang SF 1', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $fn['team1_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($fn['sekolah1'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($fn['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -986,7 +1014,7 @@ if ($stmtK) {
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="team-name text-warning fw-bold"><?= htmlspecialchars($fn['team2'] ?? 'Menang SF 2', ENT_QUOTES, 'UTF-8') ?></div>
+                                            <div class="team-name text-warning fw-bold"><?= htmlspecialchars($fn['team2'] ?? 'Menang SF 2', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $fn['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
                                             <?php if (!empty($fn['sekolah2'])): ?>
                                                 <div class="team-school"><?= htmlspecialchars($fn['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
                                             <?php endif; ?>
@@ -995,10 +1023,14 @@ if ($stmtK) {
                                             <form action="update_knockout.php" method="POST" class="d-flex align-items-center justify-content-center gap-1">
                                                 <input type="hidden" name="id" value="<?= (int) $fn['id'] ?>">
                                                 <input type="hidden" name="return_page" value="<?= htmlspecialchars(basename($_SERVER['PHP_SELF']), ENT_QUOTES, 'UTF-8') ?>">
+                                                <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($fn['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $fn['score1'] ?>" min="0" required>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $fn['score2'] ?>" min="0" required>
                                                 <button type="submit" class="btn btn-greentech-warning btn-sm px-2 py-1" title="Simpan">
                                                     <i class="fas fa-save"></i>
+                                                </button>
+                                                <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
+                                                    <i class="fas fa-clock"></i>
                                                 </button>
                                             </form>
                                         </td>

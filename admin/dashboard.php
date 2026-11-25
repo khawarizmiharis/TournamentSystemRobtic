@@ -1,7 +1,80 @@
 <?php
-
 require "../includes/auth.php";
 require "../config/database.php";
+
+// Proses pembuatan akun juri
+$pesanJuri = "";
+$tipePesanJuri = "";
+
+if ($_SERVER["REQUEST_METHOD"] === "POST" &&
+    isset($_POST["buat_akun_juri"])) {
+
+    $nama = trim($_POST["nama_juri"] ?? "");
+    $username = trim($_POST["username_juri"] ?? "");
+    $email = trim($_POST["email_juri"] ?? "");
+    $password = $_POST["password_juri"] ?? "";
+
+    if ($nama === "" || $username === "" || $password === "") {
+
+        $pesanJuri = "Nama, username, dan password wajib diisi.";
+        $tipePesanJuri = "danger";
+
+    } elseif (strlen($password) < 8) {
+
+        $pesanJuri = "Password minimal 8 karakter.";
+        $tipePesanJuri = "danger";
+
+    } else {
+
+        $check = $conn->prepare("
+            SELECT id FROM judges WHERE username = ?
+        ");
+
+        $check->bind_param("s", $username);
+        $check->execute();
+
+        $existing = $check->get_result();
+
+        if ($existing->num_rows > 0) {
+
+            $pesanJuri = "Username sudah digunakan.";
+            $tipePesanJuri = "danger";
+
+        } else {
+
+            $hash = password_hash($password, PASSWORD_DEFAULT);
+            $emailValue = $email !== "" ? $email : null;
+            $adminId = (int) $_SESSION["admin"];
+
+            $insert = $conn->prepare("
+                INSERT INTO judges
+                (nama, username, password, email, status, created_by)
+                VALUES (?, ?, ?, ?, 'aktif', ?)
+            ");
+
+            $insert->bind_param(
+                "ssssi",
+                $nama,
+                $username,
+                $hash,
+                $emailValue,
+                $adminId
+            );
+
+            if ($insert->execute()) {
+                $pesanJuri = "Akun juri berhasil dibuat.";
+                $tipePesanJuri = "success";
+            } else {
+                $pesanJuri = "Gagal membuat akun juri.";
+                $tipePesanJuri = "danger";
+            }
+
+            $insert->close();
+        }
+
+        $check->close();
+    }
+}
 
 $title = "Dashboard";
 
@@ -114,7 +187,6 @@ foreach([
 $selesai = ceil($selesai/2);
 
 include "../includes/header.php";
-include "../includes/navbar.php";
 
 ?>
 <style>
@@ -142,18 +214,139 @@ body {
     overflow-x: hidden;
 }
 
+.admin-sidebar {
+    position: fixed;
+    z-index: 10;
+    top: 0;
+    bottom: 0;
+    width: 250px;
+    padding: 26px 18px;
+    overflow-y: auto;
+    color: #fff;
+    background: linear-gradient(165deg, #061a33, #0b3e70);
+    box-shadow: 8px 0 30px rgba(6,26,51,.10);
+}
+
+.admin-sidebar::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 3px;
+    height: 100%;
+    background: linear-gradient(180deg, #f3d58a, rgba(217,164,65,.08));
+    content: "";
+}
+
+.admin-sidebar-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 36px;
+    color: #fff;
+    font-size: 19px;
+    font-weight: 800;
+}
+
+.admin-sidebar-title i {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(243,213,138,.35);
+    border-radius: 12px;
+    background: rgba(255,255,255,.08);
+    color: #f3d58a;
+}
+
+.admin-sidebar-nav {
+    display: grid;
+    gap: 7px;
+}
+
+.admin-sidebar-nav a,
+.admin-sidebar-group summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: rgba(255,255,255,.73);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 650;
+    transition: .2s ease;
+    cursor: pointer;
+    list-style: none;
+}
+
+.admin-sidebar-group summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-sidebar-group summary::marker {
+    content: "";
+}
+
+.admin-sidebar-nav a:hover,
+.admin-sidebar-nav a.active,
+.admin-sidebar-group summary:hover {
+    border-color: rgba(243,213,138,.18);
+    background: linear-gradient(100deg, rgba(217,164,65,.17), rgba(22,119,200,.16));
+    color: #fff;
+}
+
+.admin-sidebar-nav a.active,
+.admin-sidebar-group[open] summary {
+    box-shadow: inset 3px 0 #e0b750;
+}
+
+.admin-sidebar-nav a i,
+.admin-sidebar-group summary i {
+    width: 20px;
+    color: #f3d58a;
+    text-align: center;
+}
+
+.admin-sidebar-group .submenu-indicator {
+    margin-left: auto;
+    transition: transform .2s ease;
+}
+
+.admin-sidebar-group[open] .submenu-indicator {
+    transform: rotate(180deg);
+}
+
+.admin-sidebar-submenu {
+    display: grid;
+    gap: 4px;
+    margin: 4px 0 4px 14px;
+    padding-left: 10px;
+    border-left: 1px solid rgba(243,213,138,.25);
+}
+
+.admin-sidebar-submenu a {
+    padding: 9px 10px;
+    font-size: 12px;
+}
+
+.admin-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    margin-left: 250px;
+}
+
 /* HERO */
 .dashboard-header {
     position: relative;
     overflow: hidden;
-    background:
-        linear-gradient(135deg, rgba(6,26,51,.98), rgba(11,79,138,.94)),
-        url('../img/bg-login.jpg') center/cover no-repeat;
+    background: linear-gradient(120deg, #061a33 0%, #0b4f8a 68%, #1677c8 100%);
     border: 1px solid rgba(217,164,65,.30);
     border-radius: 24px;
-    padding: 30px 18px;
+    padding: 30px;
     color: #fff;
-    margin-bottom: 26px;
+    margin-bottom: 28px;
     box-shadow: 0 18px 45px rgba(6,26,51,.16);
 }
 
@@ -179,81 +372,72 @@ body {
     border-radius: 50%;
 }
 
-.header-bg-overlay {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(135deg, rgba(6,26,51,.84), rgba(11,79,138,.78));
-    backdrop-filter: blur(2px);
-    z-index: 0;
+.dashboard-shell {
+    max-width: 1480px;
+    margin: 0 auto;
+    width: 100%;
 }
 
-.dashboard-header .position-relative {
+.dashboard-hero-content {
+    position: relative;
     z-index: 2;
 }
 
-.dashboard-date {
-    color: rgba(255,255,255,.68) !important;
-    font-weight: 600;
-}
-
-.logo-wrapper {
-    position: relative;
-    display: inline-block;
-}
-
-.logo-wrapper::after {
-    content: "";
-    position: absolute;
-    inset: 15%;
-    background: rgba(217,164,65,.25);
-    filter: blur(35px);
-    border-radius: 50%;
-    z-index: -1;
-}
-
-.dashboard-logo {
-    max-height: 120px;
-    width: auto;
+.dashboard-hero-logo {
+    width: 82px;
+    height: 82px;
+    padding: 10px;
     object-fit: contain;
-    filter: drop-shadow(0 7px 18px rgba(0,0,0,.35));
-    transition: transform .3s ease;
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 20px;
+    background: rgba(255,255,255,.10);
+    box-shadow: 0 10px 24px rgba(0,0,0,.15);
 }
 
-.dashboard-logo:hover {
-    transform: scale(1.035);
-}
-
-.dashboard-title {
-    font-size: clamp(24px, 4vw, 36px);
-    font-weight: 850;
-    margin-bottom: 8px;
-    letter-spacing: -.02em;
-    color: #fff;
-}
-
-.dashboard-title span {
+.dashboard-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     color: var(--src-gold-light);
-    text-shadow: none;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.dashboard-heading {
+    margin: 8px 0;
+    color: #fff;
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 800;
+    letter-spacing: -.03em;
+}
+
+.dashboard-heading span {
+    color: var(--src-gold-light);
+}
+
+.dashboard-date-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    color: rgba(255,255,255,.85);
+    background: rgba(255,255,255,.09);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.dashboard-date-card i {
+    color: var(--src-gold-light);
 }
 
 .dashboard-subtitle {
     color: rgba(255,255,255,.70);
     font-size: clamp(13px, 1.5vw, 15px);
     line-height: 1.6;
-}
-
-.dashboard-user {
-    background: rgba(255,255,255,.08) !important;
-    border: 1px solid rgba(255,255,255,.14);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
-}
-
-.dashboard-avatar {
-    width: 38px !important;
-    height: 38px !important;
-    background: linear-gradient(135deg, var(--src-gold), #b98320) !important;
-    color: #fff !important;
-    box-shadow: 0 5px 16px rgba(217,164,65,.24);
 }
 
 /* METRIC CARDS */
@@ -305,6 +489,12 @@ body {
     border: 1px solid rgba(22,119,200,.16);
 }
 
+.icon-circle.icon-gold {
+    color: #a87516;
+    background: linear-gradient(135deg, rgba(217,164,65,.16), rgba(243,213,138,.20));
+    border-color: rgba(217,164,65,.28);
+}
+
 .card-title-dashboard {
     color: var(--src-muted);
     text-transform: uppercase;
@@ -349,37 +539,14 @@ body {
     font-size: 15px;
 }
 
-/* BUTTONS */
-.btn-greentech-primary {
-    background: linear-gradient(135deg, var(--src-blue-light), var(--src-blue));
-    border: none;
-    color: #fff;
-    font-weight: 750;
-    border-radius: 10px;
-    transition: .2s ease;
-    box-shadow: 0 6px 16px rgba(11,79,138,.16);
+.dashboard-section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
-.btn-greentech-primary:hover {
-    color: #fff;
-    transform: translateY(-1px);
-    box-shadow: 0 9px 22px rgba(11,79,138,.25);
-}
-
-.btn-greentech-accent {
-    background: linear-gradient(135deg, var(--src-gold), #b98320);
-    border: none;
-    color: #fff;
-    font-weight: 750;
-    border-radius: 10px;
-    transition: .2s ease;
-    box-shadow: 0 6px 16px rgba(217,164,65,.18);
-}
-
-.btn-greentech-accent:hover {
-    color: #fff;
-    transform: translateY(-1px);
-    box-shadow: 0 9px 22px rgba(217,164,65,.26);
+.dashboard-section-title i {
+    color: var(--src-blue-light);
 }
 
 /* CATEGORY */
@@ -408,29 +575,74 @@ body {
     box-shadow: 0 7px 18px rgba(6,26,51,.07);
 }
 
-.bg-dark-transparent {
-    background: rgba(255,255,255,.08);
-}
-
 /* RESPONSIVE */
 @media (min-width: 768px) {
     .dashboard-header {
         padding: 42px;
     }
-
-    .dashboard-logo {
-        max-height: 175px;
-    }
 }
 
 @media (max-width: 767.98px) {
-    .dashboard-header {
-        border-radius: 18px;
-        padding: 25px 15px;
+    .admin-sidebar {
+        position: sticky;
+        top: 0;
+        bottom: auto;
+        display: block;
+        width: 100%;
+        padding: 12px 16px;
     }
 
-    .dashboard-title {
-        font-size: 24px;
+    .admin-sidebar::after {
+        top: auto;
+        bottom: 0;
+        width: 100%;
+        height: 2px;
+    }
+
+    .admin-sidebar-title {
+        margin: 0 0 8px;
+        font-size: 16px;
+    }
+
+    .admin-sidebar-title i {
+        width: 32px;
+        height: 32px;
+    }
+
+    .admin-sidebar-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .admin-sidebar-nav a {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 9px 10px;
+        font-size: 11px;
+    }
+
+    .admin-sidebar-nav a.active {
+        box-shadow: inset 0 -2px #e0b750;
+    }
+
+    .admin-main {
+        margin-left: 0;
+    }
+
+    .dashboard-header {
+        border-radius: 18px;
+        padding: 22px 18px;
+    }
+
+    .dashboard-hero-logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+    }
+
+    .dashboard-date-card {
+        font-size: 12px;
     }
 
     .dashboard-card .card-body {
@@ -447,57 +659,92 @@ body {
         font-size: 29px;
     }
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .dashboard-card,
+    .category-box {
+        transition: none;
+    }
+}
 </style>
 
-<div class="container-fluid px-3 px-md-4 py-4">
-
-   <div class="dashboard-header text-center my-2">
-    <!-- Background Layer & Glow Effect -->
-    <div class="header-bg-overlay"></div>
-    
-    <div class="position-relative z-1">
-        <!-- Tanggal di Pojok Kanan Atas -->
-        <div class="dashboard-date text-end opacity-75 d-none d-md-block">
-            <?= date('l') ?><br>
-            <?= date('d F Y') ?>
-        </div>
-
-        <!-- Logo SRC di Tengah -->
-        <div class="mb-3 d-flex justify-content-center">
-            <div class="logo-wrapper">
-                <img src="../assets/img/logo.png" alt="SRC 2026 Logo" class="dashboard-logo img-fluid">
+<aside class="admin-sidebar" aria-label="Navigasi admin">
+    <h2 class="admin-sidebar-title">
+        <i class="fa-solid fa-robot" aria-hidden="true"></i>
+        SRC 2026
+    </h2>
+    <nav class="admin-sidebar-nav">
+        <a href="dashboard.php" class="active" aria-current="page">
+            <i class="fa-solid fa-house" aria-hidden="true"></i>Dashboard
+        </a>
+        <a href="judges.php">
+            <i class="fa-solid fa-users-gear" aria-hidden="true"></i>Manajemen Juri
+        </a>
+        <a href="../peserta/index.php">
+            <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
+        </a>
+        <details class="admin-sidebar-group">
+            <summary>
+                <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                <span>Manajemen Lomba</span>
+                <i class="fa-solid fa-chevron-down submenu-indicator" aria-hidden="true"></i>
+            </summary>
+            <div class="admin-sidebar-submenu">
+                <a href="../sesi/index.php">
+                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Sesi
+                </a>
+                <a href="../bracket/index.php">
+                    <i class="fa-solid fa-sitemap" aria-hidden="true"></i>Bagan
+                </a>
             </div>
+        </details>
+        <a href="logout.php">
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>Logout
+        </a>
+    </nav>
+</aside>
+
+<main class="admin-main">
+<div class="container-fluid px-3 px-md-4 py-4 dashboard-shell">
+    <?php if ($pesanJuri !== ""): ?>
+        <div class="alert alert-<?= htmlspecialchars($tipePesanJuri) ?> alert-dismissible fade show shadow-sm" role="alert">
+            <?= htmlspecialchars($pesanJuri) ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
+    <?php endif; ?>
 
-        <!-- Judul & Subtitle -->
-        <h1 class="dashboard-title fw-bold mb-2">
-            🏆 SRC <span>2026 Tournament Management</span>
-        </h1>
-        <p class="dashboard-subtitle mx-auto mb-3" style="max-width: 600px;">
-            Smart Dashboard Sukabumi Robotic Competition 2026 untuk mengelola peserta, sesi pertandingan, bracket, dan hasil kompetisi robot secara terintegrasi.
-        </p>
-
-        <!-- Status User Logged In -->
-        <div class="dashboard-user d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill bg-dark-transparent">
-            <div class="dashboard-avatar rounded-circle d-flex align-items-center justify-content-center fw-bold text-dark" style="width: 36px; height: 36px; font-size: 15px; background-color: var(--neon-green);">
-                <?= strtoupper(substr($_SESSION['admin_name'] ?? 'A', 0, 1)); ?>
+    <section class="dashboard-header" aria-labelledby="dashboard-heading">
+        <div class="row align-items-center g-4 dashboard-hero-content">
+            <div class="col-auto d-none d-sm-block">
+                <img src="../assets/img/logo.png" alt="Logo SRC 2026" class="dashboard-hero-logo">
             </div>
-            <div class="text-start">
-                <div style="font-size:11px; color:var(--muted);">Logged in as</div>
-                <div style="font-size:14px; font-weight:700; color:#fff; line-height: 1.1;">
-                    <?= htmlspecialchars($_SESSION['admin_name'] ?? 'Administrator'); ?>
+            <div class="col">
+                <div class="dashboard-eyebrow">
+                    <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                     Robotic Competition Management
+                </div>
+                <h1 class="dashboard-heading" id="dashboard-heading">
+                    Selamat datang, <span><?= htmlspecialchars($_SESSION["admin_name"] ?? "Admin") ?></span>
+                </h1>
+                <p class="dashboard-subtitle mb-0">
+                    Pengelolaan Management System perlombaan.
+                </p>
+            </div>
+            <div class="col-12 col-md-auto">
+                <div class="dashboard-date-card">
+                    <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+                    <span><?= htmlspecialchars(date('d/m/Y')) ?></span>
                 </div>
             </div>
         </div>
-    </div>
-</div>
+    </section>
 
     <!-- METRICS SECTION -->
     <div class="row g-3 g-md-4">
         <div class="col-6 col-lg-3">
             <div class="dashboard-card">
                 <div class="card-body text-center">
-                    <div class="icon-circle">👥</div>
+                    <div class="icon-circle"><i class="fa-solid fa-users" aria-hidden="true"></i></div>
                     <div class="card-title-dashboard">Total Peserta</div>
                     <div class="card-value"><?= number_format($totalPeserta) ?></div>
                     <div class="card-footer-mini">Seluruh Kategori</div>
@@ -508,7 +755,7 @@ body {
         <div class="col-6 col-lg-3">
             <div class="dashboard-card">
                 <div class="card-body text-center">
-                    <div class="icon-circle">📋</div>
+                    <div class="icon-circle"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></div>
                     <div class="card-title-dashboard">Total Sesi</div>
                     <div class="card-value"><?= number_format($totalSesi) ?></div>
                     <div class="card-footer-mini">Jadwal Pertandingan</div>
@@ -519,7 +766,7 @@ body {
         <div class="col-6 col-lg-3">
             <div class="dashboard-card">
                 <div class="card-body text-center">
-                    <div class="icon-circle" style="width: 55px; height: 55px; border-radius: 50%; display: flex; justify-content: center; align-items: center; margin: 0 auto 15px auto; font-size: 24px; background: rgba(0, 255, 136, 0.1); color: var(--neon-green); border: 1px solid rgba(0, 255, 136, 0.2);">🏆</div>
+                    <div class="icon-circle icon-gold"><i class="fa-solid fa-trophy" aria-hidden="true"></i></div>
                     <div class="card-title-dashboard">Total Bracket</div>
                     <div class="card-value"><?= number_format($pertandingan) ?></div>
                     <div class="card-footer-mini">Knockout Match</div>
@@ -530,7 +777,7 @@ body {
         <div class="col-6 col-lg-3">
             <div class="dashboard-card">
                 <div class="card-body text-center">
-                    <div class="icon-circle">✅</div>
+                    <div class="icon-circle"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></div>
                     <div class="card-title-dashboard">Match Selesai</div>
                     <div class="card-value"><?= number_format($selesai) ?></div>
                     <div class="card-footer-mini">Pertandingan Selesai</div>
@@ -539,36 +786,10 @@ body {
         </div>
     </div>
 
-    <!-- QUICK MENU SECTION -->
-    <div class="card card-greentech shadow mt-4">
-        <div class="card-header">
-            <h5 class="mb-0">⚡ Menu Cepat</h5>
-        </div>
-        <div class="card-body">
-            <div class="row g-3">
-                <div class="col-12 col-md-4">
-                    <a href="../peserta/index.php" class="btn btn-greentech-accent w-100 py-2.5">
-                        👥 Kelola Peserta
-                    </a>
-                </div>
-                <div class="col-12 col-md-4">
-                    <a href="../sesi/index.php" class="btn btn-greentech-primary w-100 py-2.5">
-                        📋 Kelola Sesi
-                    </a>
-                </div>
-                <div class="col-12 col-md-4">
-                    <a href="../bracket/index.php" class="btn btn-greentech-accent w-100 py-2.5">
-                        🏆 Kelola Bracket
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- CATEGORIES SECTION -->
     <div class="card card-greentech shadow mt-4 mb-4">
         <div class="card-header">
-            <h5 class="mb-0">🤖 Kategori Tournament</h5>
+            <h5 class="mb-0 dashboard-section-title"><i class="fa-solid fa-robot" aria-hidden="true"></i> Kategori Turnamen</h5>
         </div>
         <div class="card-body">
             <div class="row g-2 g-md-3">
@@ -592,7 +813,7 @@ body {
                     echo "
                     <div class='col-6 col-md-4 col-lg-3'>
                         <div class='category-box'>
-                            $kat
+                            <span>$kat</span>
                         </div>
                     </div>
                     ";
@@ -605,3 +826,4 @@ body {
 </div>
 
 <?php include "../includes/footer.php"; ?>
+</main>

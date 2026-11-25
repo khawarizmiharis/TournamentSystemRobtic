@@ -7,6 +7,7 @@ Aplikasi tournament sederhana menggunakan PHP Native + MySQL.
 - Dashboard statistik
 - CRUD peserta/tim
 - Data sesi pertandingan
+- Edit nama/sekolah peserta dan atur waktu mulai dari halaman sesi/bagan
 - Generate knockout bracket otomatis 2-64 tim
 - Mendukung jumlah non-power-of-two seperti 28/30 tim dengan BYE otomatis
 - Input skor dan pilih pemenang
@@ -27,3 +28,5 @@ Login:
 
 ## Catatan
 Versi ini adalah MVP sederhana. Sesi sudah dapat dibuat, sementara assignment sesi per pertandingan dapat dikembangkan pada tahap berikutnya bersama kategori, multi-turnamen, cetak A4/A3, PDF/Excel/PNG, upload logo, dan bracket visual lanjutan.
+
+Untuk database yang sudah digunakan, jalankan sekali `database/migrations/20261116_add_match_schedule_times.sql` agar waktu mulai pertandingan dapat disimpan.

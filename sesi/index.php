@@ -5,6 +5,8 @@
 
 require "../includes/auth.php";
 require "../config/database.php";
+require_once "../includes/match_schedule.php";
+require_once "../includes/participant_actions.php";
 
 $title = "Sesi Pertandingan";
 $kategori = $_GET['kategori'] ?? '';
@@ -92,6 +94,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
     $type         = $dataKategori['type'];
     $action       = $_POST['action'] ?? '';
     $id           = (int)($_POST['id'] ?? 0);
+    $waktuMulai   = trim($_POST['waktu_mulai'] ?? '');
+    if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
+        http_response_code(400);
+        exit("Format waktu harus HH:MM.");
+    }
 
     // --------------------------------------------------------
     // UPDATE FAST BUILDING (Hanya Kecepatan & Ketepatan)
@@ -110,6 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         );
         $stmt->bind_param("sdddi", $sesi, $kecepatan, $ketepatan, $skorAkhir, $id);
         $stmt->execute();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -131,6 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         );
         $stmt->bind_param("sdddi", $sesi, $waktuTercepat, $jumlahPoin, $skorAkhir, $id);
         $stmt->execute();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -156,6 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         );
         $stmt->bind_param("sddddddi", $sesi, $ketepatanWiring, $inovatif, $kecepatanProgramming, $ketepatanProgramming, $demoPresentasi, $skorAkhir, $id);
         $stmt->execute();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -191,6 +201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         }
 
         $stmt->execute();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -216,6 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         );
         $stmt->bind_param("sddddddi", $sesi, $kreativitasInovasi, $penguasaanMateri, $kesesuaianTema, $pemahamanProject, $demonstrasiPresentasi, $skorAkhir, $id);
         $stmt->execute();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -247,6 +259,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         );
         $stmt->bind_param("isiisi", $lawanId, $sesi, $skorPeserta, $skorLawan, $hasilTanding, $id);
         $stmt->execute();
+        $stmt->close();
+
+        if ($lawanId !== null && $lawanId > 0) {
+            $lawanHasil = $hasilTanding;
+            if ($hasilTanding === 'Menang') {
+                $lawanHasil = 'Kalah';
+            } elseif ($hasilTanding === 'Kalah') {
+                $lawanHasil = 'Menang';
+            }
+
+            $stmtLawan = $conn->prepare(
+                "UPDATE {$table} 
+                 SET lawan_id = ?, sesi_pertandingan = ?, skor_peserta = ?, skor_lawan = ?, hasil_tanding = ? 
+                 WHERE id = ?"
+            );
+            $stmtLawan->bind_param("isiisi", $id, $sesi, $skorLawan, $skorPeserta, $lawanHasil, $lawanId);
+            $stmtLawan->execute();
+            $stmtLawan->close();
+        }
+
+        $scheduleMatchId = $lawanId > 0 ? min($id, $lawanId) : $id;
+        saveMatchStartTime($conn, "session", $table, $scheduleMatchId, $waktuMulai);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -517,6 +551,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
         while ($row = $query->fetch_assoc()) {
             $rows[] = $row;
         }
+        $scheduleTimes = getMatchStartTimes($conn, "session", $table);
         ?>
 
         <!-- HEADER KATEGORI & ACTION BUTTONS -->
@@ -598,6 +633,11 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                 ✅ Data sesi & penilaian berhasil diperbarui.
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
             </div>
+        <?php elseif (($_GET['status'] ?? '') === 'participant_updated'): ?>
+            <div class="alert alert-success alert-dismissible fade show">
+                Data peserta berhasil diperbarui.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
         <?php endif; ?>
 
         <!-- TABEL UTAMA -->
@@ -619,7 +659,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                     <th class="ps-4" style="width:60px;">No</th>
                                     <th>Nama Peserta</th>
                                     <th>Sekolah</th>
-                                    <th>Sesi</th>
+                                    <th>Sesi / Waktu</th>
                                     <th>Kecepatan</th>
                                     <th>Ketepatan</th>
                                     <th class="text-center" style="width:90px;">Simpan</th>
@@ -632,9 +672,14 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td>
+                                            <?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?>
+                                            <input type="time" class="form-control form-control-sm inline-score-input mt-1"
+                                                data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>"
+                                                aria-label="Waktu mulai pertandingan">
+                                        </td>
                                         <td>
                                             <input type="number" class="form-control form-control-sm inline-score-input"
                                                 data-field="kecepatan" value="<?= htmlspecialchars((string)($row['kecepatan'] ?? 0), ENT_QUOTES) ?>"
@@ -664,7 +709,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                     <?php elseif ($type === 'line_follower'): ?>
                         <table class="table table-greentech align-middle mb-0" id="dataTable">
                             <thead><tr>
-                                <th class="ps-4" style="width:60px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th class="ps-4" style="width:60px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Waktu Tercepat</th><th>Jumlah Poin</th><th class="text-center" style="width:90px;">Simpan</th>
                                 <th>Skor Akhir</th><th class="pe-4 text-center" style="width:90px;">Peringkat</th>
                             </tr></thead>
@@ -673,9 +718,9 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="waktu_tercepat" value="<?= htmlspecialchars((string)($row['waktu_tercepat'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="jumlah_poin" value="<?= htmlspecialchars((string)($row['jumlah_poin'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
                                         <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_line_follower" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
@@ -692,7 +737,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                     <?php elseif ($type === 'innovative'): ?>
                         <table class="table table-greentech align-middle mb-0" id="dataTable">
                             <thead><tr>
-                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Wiring<br><small>20%</small></th><th>Inovatif<br><small>25%</small></th><th>Kec. Prog<br><small>15%</small></th>
                                 <th>Ket. Prog<br><small>15%</small></th><th>Demo<br><small>25%</small></th>
                                 <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
@@ -702,9 +747,9 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="ketepatan_wiring" value="<?= $row['ketepatan_wiring'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="inovatif" value="<?= $row['inovatif'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kecepatan_programming" value="<?= $row['kecepatan_programming'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
@@ -724,7 +769,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                     <?php elseif ($type === 'creative' || $type === 'creative_sma'): ?>
                         <table class="table table-greentech align-middle mb-0" id="dataTable">
                             <thead><tr>
-                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <?php if ($type === 'creative_sma'): ?><th>Tema</th><?php endif; ?>
                                 <th>Orisinalitas<br><small>25%</small></th><th>Aplikatif<br><small>25%</small></th>
                                 <th>Inovasi<br><small>20%</small></th><th>Presentasi<br><small>30%</small></th>
@@ -735,9 +780,9 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <?php if ($type === 'creative_sma'): ?><td><?= htmlspecialchars($row['tema'] ?? '-') ?></td><?php endif; ?>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="orisinalitas" value="<?= $row['orisinalitas'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="aplikatif" value="<?= $row['aplikatif'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
@@ -757,7 +802,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                     <?php elseif ($type === 'coding_scratch'): ?>
                         <table class="table table-greentech align-middle mb-0" id="dataTable">
                             <thead><tr>
-                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi</th>
+                                <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Kreativitas<br><small>20%</small></th><th>Materi<br><small>15%</small></th><th>Tema<br><small>15%</small></th>
                                 <th>Project<br><small>35%</small></th><th>Presentasi<br><small>15%</small></th>
                                 <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
@@ -767,9 +812,9 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kreativitas_inovasi" value="<?= $row['kreativitas_inovasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="penguasaan_materi" value="<?= $row['penguasaan_materi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kesesuaian_tema" value="<?= $row['kesesuaian_tema'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
@@ -791,7 +836,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                             <thead><tr>
                                 <th class="ps-4" style="width:60px;">Match</th>
                                 <th>Peserta 1</th><th>Sekolah</th><th class="text-center">VS</th>
-                                <th>Peserta 2</th><th>Sekolah</th><th>Sesi</th><th>Skor</th><th>Hasil</th>
+                                <th>Peserta 2</th><th>Sekolah</th><th>Sesi / Waktu</th><th>Skor</th><th>Hasil</th>
                                 <th class="text-center" style="width:90px;">Simpan</th><th class="pe-4 text-center">Peringkat</th>
                             </tr></thead>
                             <tbody>
@@ -804,12 +849,18 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 ?>
                                     <tr data-sesi="<?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number">#<?= $nomorMatch++ ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($peserta1['nama_peserta']) ?></strong></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($peserta1['nama_peserta']) ?></strong><?= participantEditAction((int) $peserta1['id'], $table, 'sesi', $kategori) ?></td>
                                         <td><?= htmlspecialchars($peserta1['sekolah']) ?></td>
                                         <td class="text-center"><?php if ($peserta2): ?><span class="badge badge-vs">VS</span><?php else: ?><span class="badge bg-secondary">BYE</span><?php endif; ?></td>
-                                        <td><?= $peserta2 ? '<strong class="sesi-card-title">' . htmlspecialchars($peserta2['nama_peserta']) . '</strong>' : '-' ?></td>
+                                        <td><?= $peserta2 ? '<strong class="sesi-card-title">' . htmlspecialchars($peserta2['nama_peserta']) . '</strong>' . participantEditAction((int) $peserta2['id'], $table, 'sesi', $kategori) : '-' ?></td>
                                         <td><?= $peserta2 ? htmlspecialchars($peserta2['sekolah']) : '-' ?></td>
-                                        <td><?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '-') ?></td>
+                                        <td>
+                                            <?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '-') ?>
+                                            <?php $scheduleId = $peserta2 ? min((int) $peserta1['id'], (int) $peserta2['id']) : (int) $peserta1['id']; ?>
+                                            <input type="time" class="form-control form-control-sm inline-score-input mt-1"
+                                                data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[$scheduleId] ?? '', ENT_QUOTES) ?>"
+                                                aria-label="Waktu mulai pertandingan">
+                                        </td>
                                         <td>
                                             <?php if ($peserta2): ?>
                                                 <div class="d-flex align-items-center gap-1">

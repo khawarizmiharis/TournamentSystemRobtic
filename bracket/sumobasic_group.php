@@ -18,6 +18,8 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/../includes/participant_actions.php';
 
 /*
 |--------------------------------------------------------------------------
@@ -46,11 +48,14 @@ include __DIR__ . '/../includes/navbar.php';
 $sql = "
     SELECT 
         gm.*,
+        TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS waktu_mulai,
         t1.nama_peserta AS team1,
         t1.sekolah AS sekolah1,
         t2.nama_peserta AS team2,
         t2.sekolah AS sekolah2
     FROM group_matches gm
+    LEFT JOIN match_schedule_times smt
+        ON smt.source = 'group' AND smt.category_key = gm.kategori AND smt.match_id = gm.id
     LEFT JOIN sumo_basic t1 ON gm.team1_id = t1.id
     LEFT JOIN sumo_basic t2 ON gm.team2_id = t2.id
     WHERE gm.kategori = ?
@@ -73,6 +78,19 @@ while ($r = $res->fetch_assoc()) {
 }
 $stmt->close();
 ?>
+
+<?php if (($_GET['status'] ?? '') === 'schedule_updated'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-success alert-dismissible fade show">
+            Waktu mulai pertandingan berhasil disimpan.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-danger">Format waktu mulai tidak valid; gunakan HH:MM.</div>
+    </div>
+<?php endif; ?>
 
 <!-- CSS CYBERPUNK GREENTECH (RESPONSIVE ENHANCED) -->
 <style>
@@ -348,6 +366,7 @@ $stmt->close();
                                     <td class="text-start">
                                         <div class="fw-bold text-white text-truncate" style="max-width: 160px;">
                                             <?= htmlspecialchars($m['team1'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?>
+                                            <?= participantEditAction((int) $m['team1_id'], 'sumo_basic', 'sumobasic_group') ?>
                                         </div>
                                         <?php if (!empty($m['sekolah1'])): ?>
                                             <div class="small text-secondary text-truncate" style="max-width: 160px;"><?= htmlspecialchars($m['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
@@ -364,6 +383,7 @@ $stmt->close();
                                     <td class="text-start">
                                         <div class="fw-bold text-white text-truncate" style="max-width: 160px;">
                                             <?= htmlspecialchars($m['team2'] ?? 'TBD', ENT_QUOTES, 'UTF-8') ?>
+                                            <?= participantEditAction((int) $m['team2_id'], 'sumo_basic', 'sumobasic_group') ?>
                                         </div>
                                         <?php if (!empty($m['sekolah2'])): ?>
                                             <div class="small text-secondary text-truncate" style="max-width: 160px;"><?= htmlspecialchars($m['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
@@ -401,13 +421,18 @@ $stmt->close();
                                             <input type="hidden" name="id" value="<?= (int)$m['id'] ?>">
                                             <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
                                             <input type="hidden" name="return_page" value="sumobasic_group.php">
+                                            <input type="hidden" name="match_source" value="group">
 
+                                            <input type="time" name="waktu_mulai" class="form-control form-control-sm form-control-dark" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                             <input type="number" name="score1" class="form-control form-control-sm form-control-dark" value="<?= (int)$m['score1'] ?>" min="0" required>
                                             <span class="text-secondary small fw-bold">VS</span>
                                             <input type="number" name="score2" class="form-control form-control-sm form-control-dark" value="<?= (int)$m['score2'] ?>" min="0" required>
                                             
                                             <button type="submit" class="btn btn-simpan-cyber btn-sm d-flex align-items-center gap-1">
                                                 <i class="fas fa-save"></i> <span class="d-none d-sm-inline">Simpan</span>
+                                            </button>
+                                            <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm" title="Simpan waktu">
+                                                <i class="fas fa-clock"></i>
                                             </button>
                                         </form>
                                     </td>

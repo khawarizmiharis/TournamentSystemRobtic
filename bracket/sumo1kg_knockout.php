@@ -30,6 +30,8 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/../includes/participant_actions.php';
 
 
 /*
@@ -62,12 +64,15 @@ include __DIR__ . '/../includes/navbar.php';
 $sql = "
     SELECT
         km.*,
+        TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS waktu_mulai,
         t1.nama_peserta AS team1,
         t1.sekolah AS sekolah1,
         t2.nama_peserta AS team2,
         t2.sekolah AS sekolah2,
         w.nama_peserta AS winner
     FROM knockout_matches km
+    LEFT JOIN match_schedule_times smt
+        ON smt.source = 'knockout' AND smt.category_key = km.kategori AND smt.match_id = km.id
     LEFT JOIN sumo_1kg t1 ON km.team1_id = t1.id
     LEFT JOIN sumo_1kg t2 ON km.team2_id = t2.id
     LEFT JOIN sumo_1kg w  ON km.winner_id = w.id
@@ -485,6 +490,13 @@ if ($totalRounds > 0) {
             Hasil pertandingan berhasil disimpan. Pemenang otomatis masuk ke babak berikutnya!
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
         </div>
+    <?php elseif (($_GET['status'] ?? '') === 'schedule_updated'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow mb-4">
+            Waktu mulai pertandingan berhasil disimpan.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
+        <div class="alert alert-danger mb-4">Format waktu mulai tidak valid; gunakan HH:MM.</div>
     <?php endif; ?>
 
     <?php if (($_GET['status'] ?? '') === 'draw'): ?>
@@ -552,6 +564,7 @@ if ($totalRounds > 0) {
                                             <div>
                                                 <div class="team-name">
                                                     <?= !empty($m['team1']) ? htmlspecialchars($m['team1'], ENT_QUOTES, 'UTF-8') : '<span class="text-secondary">TBD</span>' ?>
+                                                    <?= participantEditAction((int) $m['team1_id'], 'sumo_1kg', 'sumo1kg_knockout') ?>
                                                 </div>
                                                 <?php if (!empty($m['sekolah1'])): ?>
                                                     <div class="team-school"><?= htmlspecialchars($m['sekolah1'], ENT_QUOTES, 'UTF-8') ?></div>
@@ -569,6 +582,7 @@ if ($totalRounds > 0) {
                                             <div>
                                                 <div class="team-name">
                                                     <?= !empty($m['team2']) ? htmlspecialchars($m['team2'], ENT_QUOTES, 'UTF-8') : '<span class="text-secondary">TBD</span>' ?>
+                                                    <?= participantEditAction((int) $m['team2_id'], 'sumo_1kg', 'sumo1kg_knockout') ?>
                                                 </div>
                                                 <?php if (!empty($m['sekolah2'])): ?>
                                                     <div class="team-school"><?= htmlspecialchars($m['sekolah2'], ENT_QUOTES, 'UTF-8') ?></div>
@@ -585,7 +599,10 @@ if ($totalRounds > 0) {
                                             <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
                                             <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
                                             <input type="hidden" name="return_page" value="sumo1kg_knockout.php">
+                                            <input type="hidden" name="match_source" value="knockout">
 
+                                            <label class="score-label mb-1" for="match-time-<?= (int) $m['id'] ?>">Waktu mulai</label>
+                                            <input type="time" id="match-time-<?= (int) $m['id'] ?>" name="waktu_mulai" class="form-control form-control-sm form-control-dark mb-2" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                                             <div class="row g-2">
                                                 <div class="col-6">
                                                     <label class="score-label mb-1 text-truncate w-100">
@@ -604,6 +621,9 @@ if ($totalRounds > 0) {
                                             <button type="submit" class="btn btn-greentech-success btn-sm w-100 mt-2">
                                                 <i class="fas fa-save me-1"></i>
                                                 <?= ($m['status'] === 'Selesai') ? 'Update Hasil' : 'Simpan Hasil' ?>
+                                            </button>
+                                            <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm w-100 mt-2">
+                                                <i class="fas fa-clock me-1"></i>Simpan Waktu
                                             </button>
                                         </form>
 

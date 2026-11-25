@@ -1,16 +1,7 @@
 <footer class="src-footer">
     <div class="container">
         <div class="src-footer-brand">
-            <span class="src-footer-title">SRC <strong>2026</strong></span>
-            <span class="src-footer-divider">•</span>
-            <span class="src-footer-system">Tournament Management System</span>
-        </div>
-
-        <div class="src-footer-subtitle">
-            <i class="bi bi-cpu"></i>
-            GreenTech & AI
-            <span>•</span>
-            Autonomous Robots for Sustainable Future
+            <span class="src-footer-title">Management System Perlombaan</span>
         </div>
 
         <div class="src-footer-line"></div>
@@ -52,7 +43,6 @@
 }
 
 .src-footer-brand,
-.src-footer-subtitle,
 .src-footer-copy,
 .src-footer-line {
     position: relative;
@@ -68,42 +58,10 @@
 }
 
 .src-footer-title {
-    color: #fff;
+    color: #f3d58a;
     font-size: 18px;
     font-weight: 800;
     letter-spacing: .5px;
-}
-
-.src-footer-title strong {
-    color: #f3d58a;
-}
-
-.src-footer-divider {
-    color: #d9a441;
-    font-weight: 800;
-}
-
-.src-footer-system {
-    color: rgba(255,255,255,.75);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.src-footer-subtitle {
-    margin-top: 8px;
-    color: #8fd8b5;
-    font-size: 11px;
-    letter-spacing: .3px;
-}
-
-.src-footer-subtitle i {
-    color: #f3d58a;
-    margin-right: 5px;
-}
-
-.src-footer-subtitle span {
-    color: #d9a441;
-    margin: 0 7px;
 }
 
 .src-footer-line {
@@ -130,15 +88,7 @@
     }
 
     .src-footer-title {
-        font-size: 16px;
-    }
-
-    .src-footer-system {
-        font-size: 12px;
-    }
-
-    .src-footer-subtitle {
-        line-height: 1.7;
+        font-size: 15px;
     }
 }
 </style>

@@ -9,6 +9,7 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
 
 /*
 |--------------------------------------------------------------------------
@@ -31,6 +32,7 @@ $score2      = isset($_POST['score2']) ? (int) $_POST['score2'] : -1;
 $kategori    = trim($_POST['kategori'] ?? '');
 $groupName   = trim($_POST['group_name'] ?? '');
 $returnPage  = basename($_POST['return_page'] ?? 'index.php');
+$waktuMulai  = trim($_POST['waktu_mulai'] ?? '');
 
 /*
 |--------------------------------------------------------------------------
@@ -39,7 +41,7 @@ $returnPage  = basename($_POST['return_page'] ?? 'index.php');
 */
 $allowedPages = [
     'sumo1kg_group.php',
-    'sumo1kg_knouckout.php',
+    'sumo1kg_knockout.php',
     'sumobasic_group.php',
     'soccerjunior.php',
     'soccersenior.php',
@@ -72,8 +74,37 @@ if ($id <= 0) {
     redirectBack($returnPage, 'invalid_id', $groupName);
 }
 
+if (!empty($_POST['save_schedule'])) {
+    if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
+        redirectBack($returnPage, 'invalid_time', $groupName);
+    }
+
+    $scheduleSource = $_POST['match_source'] ?? '';
+    if (!in_array($scheduleSource, ['group', 'knockout'], true)) {
+        redirectBack($returnPage, 'invalid_id', $groupName);
+    }
+
+    $scheduleTable = $scheduleSource === 'group' ? 'group_matches' : 'knockout_matches';
+    $stmt = $conn->prepare("SELECT kategori FROM {$scheduleTable} WHERE id = ? AND kategori = ? LIMIT 1");
+    $stmt->bind_param("is", $id, $kategori);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    if (!$row) {
+        redirectBack($returnPage, 'invalid_id', $groupName);
+    }
+
+    saveMatchStartTime($conn, $scheduleSource, $kategori, $id, $waktuMulai);
+    redirectBack($returnPage, 'schedule_updated', $groupName);
+}
+
 if ($score1 < 0 || $score2 < 0) {
     redirectBack($returnPage, 'invalid_score', $groupName);
+}
+
+if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
+    redirectBack($returnPage, 'invalid_time', $groupName);
 }
 
 /*
@@ -161,7 +192,7 @@ try {
     // C. UPDATE DATA PERTANDINGAN SAAT INI
     $targetTable = $isGroup ? 'group_matches' : 'knockout_matches';
     $sqlUpdate   = "UPDATE {$targetTable} 
-                    SET score1 = ?, score2 = ?, winner_id = ?, status = ? 
+                    SET score1 = ?, score2 = ?, winner_id = ?, status = ?, updated_at = NOW() 
                     WHERE id = ?";
 
     $stmtUpdate = $conn->prepare($sqlUpdate);
@@ -174,6 +205,7 @@ try {
         throw new Exception("Gagal mengupdate skor pertandingan: " . $stmtUpdate->error);
     }
     $stmtUpdate->close();
+    saveMatchStartTime($conn, $isGroup ? 'group' : 'knockout', $kategori, $id, $waktuMulai);
 
     // D. KHUSUS SISTEM KNOCKOUT: Teruskan Pemenang ke Babak Selanjutnya
     if (!$isGroup && $status === 'Selesai') {

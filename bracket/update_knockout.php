@@ -8,6 +8,7 @@
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/match_schedule.php';
 
 // Pastikan request menggunakan method POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -19,11 +20,20 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $matchId    = isset($_POST['id']) ? (int)$_POST['id'] : 0;
 $score1     = isset($_POST['score1']) ? (int)$_POST['score1'] : 0;
 $score2     = isset($_POST['score2']) ? (int)$_POST['score2'] : 0;
-$returnPage = !empty($_POST['return_page']) ? $_POST['return_page'] : 'sumo1kg_group.php';
+$waktuMulai = trim($_POST['waktu_mulai'] ?? '');
+$returnPage = basename($_POST['return_page'] ?? 'sumo1kg_group.php');
+if ($returnPage !== 'sumo1kg_group.php') {
+    $returnPage = 'sumo1kg_group.php';
+}
 
 if ($matchId <= 0) {
     header("Location: " . $returnPage);
     exit;
+}
+
+if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
+    http_response_code(400);
+    exit("Format waktu harus HH:MM.");
 }
 
 /*
@@ -47,6 +57,12 @@ $kategori = $currentMatch['kategori'];
 $team1_id = $currentMatch['team1_id'];
 $team2_id = $currentMatch['team2_id'];
 
+if (!empty($_POST['save_schedule'])) {
+    saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
+    header("Location: " . $returnPage . "?status=schedule_updated");
+    exit;
+}
+
 // Deteksi nama kolom stage/babak
 $check = $conn->query("SHOW COLUMNS FROM knockout_matches LIKE 'babak'");
 $stageCol = ($check && $check->num_rows > 0) ? 'babak' : 'stage';
@@ -69,11 +85,12 @@ if ($score1 > $score2) {
 }
 
 // Update skor dan pemenang pada match yang sedang diisi
-$updateSql = "UPDATE knockout_matches SET score1 = ?, score2 = ?, winner_id = ?, status = 'Selesai' WHERE id = ?";
+$updateSql = "UPDATE knockout_matches SET score1 = ?, score2 = ?, winner_id = ?, status = 'Selesai', updated_at = NOW() WHERE id = ?";
 $stmtUp = $conn->prepare($updateSql);
 $stmtUp->bind_param('iiii', $score1, $score2, $winner_id, $matchId);
 $stmtUp->execute();
 $stmtUp->close();
+saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
 
 /*
 |--------------------------------------------------------------------------
