@@ -55,27 +55,32 @@ if(!$up->execute()){
     throw new Exception($up->error);
 }
 
-$cek=$conn->query("SHOW TABLES LIKE 'peserta_all'");
+$dbNameRes = $conn->query("SELECT DATABASE()");
+$currentDb = $dbNameRes ? $dbNameRes->fetch_row()[0] : 'tournament_db';
+$cek = $conn->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE' AND Tables_in_{$currentDb} = 'peserta_all'");
 if($cek && $cek->num_rows){
 
 $upa=$conn->prepare("UPDATE peserta_all
 SET nama_peserta=?, sekolah=?, kategori=?, sesi_pertandingan=?
 WHERE source_table=? AND category_slug=? AND nama_peserta=? AND sekolah=?");
 
-$upa->bind_param(
-"ssssssss",
-$nama,
-$sekolah,
-$kategori,
-$sesi,
-$table,
-$slug,
-$lama['nama_peserta'],
-$lama['sekolah']
-);
+if ($upa) {
+    $upa->bind_param(
+    "ssssssss",
+    $nama,
+    $sekolah,
+    $kategori,
+    $sesi,
+    $table,
+    $slug,
+    $lama['nama_peserta'],
+    $lama['sekolah']
+    );
 
-if(!$upa->execute()){
-    throw new Exception($upa->error);
+    if(!$upa->execute()){
+        throw new Exception($upa->error);
+    }
+    $upa->close();
 }
 
 }

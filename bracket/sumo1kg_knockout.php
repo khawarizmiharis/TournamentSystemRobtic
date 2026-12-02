@@ -32,6 +32,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/../includes/participant_actions.php';
+require_once __DIR__ . '/helper.php';
 
 
 /*
@@ -40,9 +41,10 @@ require_once __DIR__ . '/../includes/participant_actions.php';
 |--------------------------------------------------------------------------
 */
 
-$kategori = 'Sumo 1 Kg';
+$catMeta = getBracketCategoryByTable($conn, 'sumo_1kg', ['nama' => 'Sumo 1 Kg', 'bracket_key' => 'Sumo 1 Kg']);
+$kategori = $catMeta['bracket_key'];
 $tablePeserta = 'sumo_1kg';
-$title = 'Sumo 1 Kg - Knockout';
+$title = $catMeta['nama'] . ' - Knockout';
 
 
 /*
@@ -484,7 +486,19 @@ if ($totalRounds > 0) {
     </div>
 
     <!-- NOTIFIKASI STATUS -->
-    <?php if (($_GET['status'] ?? '') === 'updated'): ?>
+    <?php if (($_GET['status'] ?? '') === 'score_saved'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow mb-4">
+            <i class="fas fa-save me-1"></i>
+            Skor berhasil disimpan. Pertandingan tetap berstatus Berlangsung.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'match_finished'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow mb-4">
+            <i class="fas fa-check-circle me-1"></i>
+            Pertandingan selesai dan hasil akhir berhasil disimpan.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'updated'): ?>
         <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow mb-4">
             <i class="fas fa-check-circle me-1"></i>
             Hasil pertandingan berhasil disimpan. Pemenang otomatis masuk ke babak berikutnya!
@@ -495,8 +509,16 @@ if ($totalRounds > 0) {
             Waktu mulai pertandingan berhasil disimpan.
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
         </div>
+    <?php elseif (($_GET['status'] ?? '') === 'live_updated'): ?>
+        <div class="alert alert-warning alert-dismissible fade show border-0 shadow mb-4">
+            <i class="fas fa-broadcast-tower me-1"></i>
+            Status pertandingan berhasil diubah menjadi <strong>Sedang Berlangsung</strong> dan tampil di Live Score!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
     <?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
         <div class="alert alert-danger mb-4">Format waktu mulai tidak valid; gunakan HH:MM.</div>
+    <?php elseif (($_GET['status'] ?? '') === 'bracket_unconfirmed'): ?>
+        <div class="alert alert-warning mb-4">Konfirmasi bagan pada halaman Manajemen Bagan sebelum pertandingan dimulai.</div>
     <?php endif; ?>
 
     <?php if (($_GET['status'] ?? '') === 'draw'): ?>
@@ -547,15 +569,7 @@ if ($totalRounds > 0) {
                                             <i class="fas fa-gamepad me-1"></i> Match <?= (int) $m['match_no'] ?>
                                         </div>
 
-                                        <?php if ($m['status'] === 'Selesai'): ?>
-                                            <span class="badge bg-success bg-opacity-20 text-success border border-success px-2 py-1">
-                                                <i class="fas fa-check me-1"></i> Selesai
-                                            </span>
-                                        <?php else: ?>
-                                            <span class="badge bg-secondary bg-opacity-20 text-secondary border border-secondary px-2 py-1">
-                                                <i class="fas fa-clock me-1"></i> Belum
-                                            </span>
-                                        <?php endif; ?>
+                                        <?= renderMatchStatusBadge((string) ($m['status'] ?? 'Belum')) ?>
                                     </div>
 
                                     <!-- TEAM 1 -->
@@ -620,8 +634,17 @@ if ($totalRounds > 0) {
 
                                             <button type="submit" class="btn btn-greentech-success btn-sm w-100 mt-2">
                                                 <i class="fas fa-save me-1"></i>
-                                                <?= ($m['status'] === 'Selesai') ? 'Update Hasil' : 'Simpan Hasil' ?>
+                                                Simpan Skor
                                             </button>
+                                            <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm w-100 mt-2" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                    <i class="fas fa-flag-checkered me-1"></i>Selesaikan Pertandingan
+                                                </button>
+                                                <button type="submit" name="set_live" value="1" class="btn <?= (($m['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm w-100 mt-2">
+                                                    <i class="fas fa-play me-1"></i>
+                                                    <?= (($m['status'] ?? '') === 'Berlangsung') ? 'Sedang Berlangsung' : 'Tandai Berlangsung' ?>
+                                                </button>
+                                            <?php endif; ?>
                                             <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm w-100 mt-2">
                                                 <i class="fas fa-clock me-1"></i>Simpan Waktu
                                             </button>

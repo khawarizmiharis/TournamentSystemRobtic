@@ -7,6 +7,7 @@ require "../includes/auth.php";
 require "../config/database.php";
 require_once "../includes/match_schedule.php";
 require_once "../includes/participant_actions.php";
+require_once "../includes/session_scheduler.php";
 
 $title = "Sesi Pertandingan";
 $kategori = $_GET['kategori'] ?? '';
@@ -93,6 +94,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
     $table        = $dataKategori['table'];
     $type         = $dataKategori['type'];
     $action       = $_POST['action'] ?? '';
+
+    if ($action === 'auto_randomize_schedule') {
+        $startTime     = trim($_POST['start_time'] ?? '08:00');
+        $slotMinutes   = (int) ($_POST['slot_duration_minutes'] ?? 15);
+        $breakMinutes  = (int) ($_POST['break_minutes'] ?? 5);
+        $maxPerSession = (int) ($_POST['max_per_session'] ?? ($type === 'match' ? 2 : 4));
+
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $startTime)) {
+            $startTime = '08:00';
+        }
+
+        saveSessionScheduleConfig($conn, $table, $kategori, $startTime, $slotMinutes, $breakMinutes, $maxPerSession);
+        $summary = randomizeAndScheduleCategorySessions($conn, $table, $kategori, $type === 'match', [
+            'start_time'            => $startTime,
+            'slot_duration_minutes' => max(1, $slotMinutes),
+            'break_minutes'         => max(0, $breakMinutes),
+            'max_per_session'       => $type === 'match' ? 2 : max(1, $maxPerSession),
+        ]);
+
+        header(
+            'Location: index.php?kategori=' . urlencode($kategori)
+            . '&status=auto_scheduled'
+            . '&total=' . (int) $summary['total']
+            . '&sessions=' . (int) $summary['sessions']
+        );
+        exit;
+    }
+
     $id           = (int)($_POST['id'] ?? 0);
     $waktuMulai   = trim($_POST['waktu_mulai'] ?? '');
     if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
@@ -551,7 +580,8 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
         while ($row = $query->fetch_assoc()) {
             $rows[] = $row;
         }
-        $scheduleTimes = getMatchStartTimes($conn, "session", $table);
+        $scheduleTimes  = getMatchStartTimes($conn, "session", $table);
+        $scheduleConfig = getSessionScheduleConfig($conn, $table, $kategori);
         ?>
 
         <!-- HEADER KATEGORI & ACTION BUTTONS -->
@@ -583,6 +613,17 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
     <!-- ACTION BUTTONS -->
     <div class="action-buttons-group d-flex flex-wrap gap-2">
+
+        <!-- ACAK & JADWALKAN SESI OTOMATIS -->
+        <button
+            type="button"
+            class="btn btn-greentech-accent"
+            data-bs-toggle="modal"
+            data-bs-target="#modalAutoSchedule"
+            title="Acak urutan peserta & buat sesi beserta jadwal waktu otomatis">
+            <i class="fas fa-shuffle me-1"></i>
+            Acak &amp; Jadwalkan Sesi
+        </button>
 
         <!-- IMPORT -->
         <button
@@ -636,6 +677,14 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
         <?php elseif (($_GET['status'] ?? '') === 'participant_updated'): ?>
             <div class="alert alert-success alert-dismissible fade show">
                 Data peserta berhasil diperbarui.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (($_GET['status'] ?? '') === 'auto_scheduled'): ?>
+            <div class="alert alert-success alert-dismissible fade show shadow-sm">
+                <i class="fas fa-shuffle me-2"></i>
+                <strong>Pembagian &amp; Penjadwalan Otomatis Selesai!</strong>
+                <?= (int) ($_GET['total'] ?? 0) ?> peserta telah diacak dan dibagi ke dalam
+                <strong><?= (int) ($_GET['sessions'] ?? 0) ?> sesi</strong> beserta jadwal waktunya secara otomatis.
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
@@ -1258,6 +1307,62 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
      MODAL IMPORT EXCEL
 ======================================================= -->
 <?php if ($kategori !== ''): ?>
+    <!-- ======================================================
+         MODAL ACAK & JADWALKAN SESI OTOMATIS
+    ======================================================= -->
+    <div class="modal fade" id="modalAutoSchedule" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content modal-greentech">
+                <form method="POST">
+                    <input type="hidden" name="action" value="auto_randomize_schedule">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold">
+                            <i class="fas fa-shuffle me-2"></i>Acak &amp; Jadwalkan Sesi Otomatis
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted-greentech mb-3">
+                            Sistem akan <strong>mengacak urutan peserta</strong> pada kategori
+                            <strong><?= htmlspecialchars($judulKategori) ?></strong>, membagi ke dalam sesi secara otomatis,
+                            dan menentukan waktu perlombaan untuk masing-masing peserta/pertandingan.
+                        </p>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Jam Mulai Perlombaan</label>
+                                <input type="time" name="start_time" class="form-control form-control-greentech" value="<?= htmlspecialchars($scheduleConfig['start_time'], ENT_QUOTES) ?>" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Durasi per Slot (Menit)</label>
+                                <input type="number" min="1" max="240" name="slot_duration_minutes" class="form-control form-control-greentech" value="<?= (int) $scheduleConfig['slot_duration_minutes'] ?>" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Jeda Antar Slot (Menit)</label>
+                                <input type="number" min="0" max="120" name="break_minutes" class="form-control form-control-greentech" value="<?= (int) $scheduleConfig['break_minutes'] ?>" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label"><?= $type === 'match' ? 'Peserta per Sesi (1v1)' : 'Maks. Peserta per Sesi' ?></label>
+                                <?php if ($type === 'match'): ?>
+                                    <input type="number" class="form-control form-control-greentech" value="2" readonly>
+                                    <input type="hidden" name="max_per_session" value="2">
+                                <?php else: ?>
+                                    <input type="number" min="1" max="100" name="max_per_session" class="form-control form-control-greentech" value="<?= (int) $scheduleConfig['max_per_session'] ?>" required>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-greentech" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-greentech-accent">
+                            <i class="fas fa-shuffle me-1"></i> Acak &amp; Buat Jadwal Otomatis
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="modalImportExcel" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content modal-greentech">

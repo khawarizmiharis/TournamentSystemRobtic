@@ -458,6 +458,16 @@ $result = $conn->query("
         Manajemen Juri
     </a>
 
+    <a href="articles.php">
+        <i class="fa-solid fa-newspaper me-2"></i>
+        Kelola Artikel
+    </a>
+
+    <a href="categories.php">
+        <i class="fa-solid fa-shapes me-2"></i>
+        Kategori Lomba
+    </a>
+
     <a href="logout.php">
         <i class="fa-solid fa-right-from-bracket me-2"></i>
         Logout

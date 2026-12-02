@@ -10,6 +10,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/helper.php';
 
 /*
 |--------------------------------------------------------------------------
@@ -33,6 +34,7 @@ $kategori    = trim($_POST['kategori'] ?? '');
 $groupName   = trim($_POST['group_name'] ?? '');
 $returnPage  = basename($_POST['return_page'] ?? 'index.php');
 $waktuMulai  = trim($_POST['waktu_mulai'] ?? '');
+$finishMatch = !empty($_POST['finish_match']);
 
 /*
 |--------------------------------------------------------------------------
@@ -45,6 +47,8 @@ $allowedPages = [
     'sumobasic_group.php',
     'soccerjunior.php',
     'soccersenior.php',
+    'group_view.php',
+    'knockout_view.php',
     'index.php'
 ];
 
@@ -53,11 +57,15 @@ if (!in_array($returnPage, $allowedPages, true)) {
 }
 
 /**
- * Helper Redirect kembali ke halaman asal beserta parameter group
+ * Helper Redirect kembali ke halaman asal beserta parameter group / slug
  */
 function redirectBack(string $page, string $status, string $group = ''): void
 {
     $url = $page . '?status=' . urlencode($status);
+    $slug = trim($_POST['slug'] ?? '');
+    if ($slug !== '') {
+        $url .= '&slug=' . urlencode($slug);
+    }
     if ($group !== '') {
         $url .= '&group=' . urlencode($group);
     }
@@ -97,6 +105,48 @@ if (!empty($_POST['save_schedule'])) {
 
     saveMatchStartTime($conn, $scheduleSource, $kategori, $id, $waktuMulai);
     redirectBack($returnPage, 'schedule_updated', $groupName);
+}
+
+if (!empty($_POST['set_live'])) {
+    $liveSource = $_POST['match_source'] ?? '';
+    if (!in_array($liveSource, ['group', 'knockout'], true)) {
+        redirectBack($returnPage, 'invalid_id', $groupName);
+    }
+
+    if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
+        redirectBack($returnPage, 'invalid_time', $groupName);
+    }
+
+    $liveTable = $liveSource === 'group' ? 'group_matches' : 'knockout_matches';
+    $bracketConfig = getKategoriConfig($kategori, $conn);
+    if ($bracketConfig) {
+        $phaseState = getBracketPhaseState($conn, $bracketConfig, $liveSource);
+        if ($phaseState['has_state'] && !$phaseState['confirmed']) {
+            redirectBack($returnPage, 'bracket_unconfirmed', $groupName);
+        }
+    }
+    $stmt = $conn->prepare("UPDATE {$liveTable} SET status = 'Berlangsung', updated_at = NOW() WHERE id = ? AND kategori = ?");
+    $stmt->bind_param("is", $id, $kategori);
+    $stmt->execute();
+    $affected = $stmt->affected_rows;
+    $stmt->close();
+
+    if ($affected === 0) {
+        // Check if row exists (already Berlangsung)
+        $chk = $conn->prepare("SELECT id FROM {$liveTable} WHERE id = ? AND kategori = ? LIMIT 1");
+        $chk->bind_param("is", $id, $kategori);
+        $chk->execute();
+        $exists = $chk->get_result()->fetch_assoc();
+        $chk->close();
+        if (!$exists) {
+            redirectBack($returnPage, 'invalid_id', $groupName);
+        }
+    }
+
+    if ($waktuMulai !== '') {
+        saveMatchStartTime($conn, $liveSource, $kategori, $id, $waktuMulai);
+    }
+    redirectBack($returnPage, 'live_updated', $groupName);
 }
 
 if ($score1 < 0 || $score2 < 0) {
@@ -147,12 +197,30 @@ try {
         throw new Exception("Pertandingan dengan ID ($id) tidak ditemukan.");
     }
 
+    $matchKategori = trim((string) ($match['kategori'] ?? ''));
+    if ($matchKategori === '') {
+        $matchKategori = $kategori;
+    }
+    if ($matchKategori === '') {
+        throw new Exception("Kategori pertandingan tidak ditemukan.");
+    }
+    $kategori = $matchKategori;
+
+    $bracketConfig = getKategoriConfig($kategori, $conn);
+    if ($bracketConfig) {
+        $phase = $isGroup ? 'group' : 'knockout';
+        $phaseState = getBracketPhaseState($conn, $bracketConfig, $phase);
+        if ($phaseState['has_state'] && !$phaseState['confirmed']) {
+            $conn->rollback();
+            redirectBack($returnPage, 'bracket_unconfirmed', $groupName);
+        }
+    }
+
     // Gunakan Kategori & Group dari Database (Mencegah Error Mismatch/Spasi)
-    $kategori  = !empty($match['kategori']) ? $match['kategori'] : $kategori;
     $groupName = !empty($match['group_name']) ? $match['group_name'] : $groupName;
 
-    // Aturan Seri Khusus Sumo (TIDAK BOLEH SERI)
-    if (stripos($kategori, 'sumo') !== false && $score1 === $score2) {
+    // Aturan seri hanya berlaku saat admin menyelesaikan pertandingan.
+    if ($finishMatch && stripos($kategori, 'sumo') !== false && $score1 === $score2) {
         $conn->rollback();
         redirectBack($returnPage, 'draw', $groupName);
     }
@@ -165,8 +233,8 @@ try {
         throw new Exception("Peserta pertandingan belum lengkap.");
     }
 
-    // Validasi Seri pada Sistem Knockout
-    if (!$isGroup && $score1 === $score2) {
+    // Knockout tidak boleh selesai dengan skor seri, tetapi skor sementara boleh seri.
+    if ($finishMatch && !$isGroup && $score1 === $score2) {
         $conn->rollback();
         redirectBack($returnPage, 'draw', $groupName);
     }
@@ -174,19 +242,68 @@ try {
     // Tentukan Pemenang
     $oldWinner = !empty($match['winner_id']) ? (int) $match['winner_id'] : null;
 
-    if ($score1 > $score2) {
+    if (
+        !$finishMatch
+        && $isGroup
+        && $oldWinner !== null
+        && ($bracketConfig['mode'] ?? '') === 'group_knockout'
+    ) {
+        $stmtKnockoutStarted = $conn->prepare("
+            SELECT COUNT(*) AS started
+            FROM knockout_matches
+            WHERE kategori = ?
+              AND (
+                  status = 'Berlangsung'
+                  OR COALESCE(score1, 0) <> 0
+                  OR COALESCE(score2, 0) <> 0
+                  OR (status = 'Selesai' AND team1_id IS NOT NULL AND team2_id IS NOT NULL)
+              )
+        ");
+        if (!$stmtKnockoutStarted) {
+            throw new Exception('Gagal memeriksa status babak knockout: ' . $conn->error);
+        }
+        $stmtKnockoutStarted->bind_param('s', $kategori);
+        if (!$stmtKnockoutStarted->execute()) {
+            throw new Exception('Gagal memeriksa status babak knockout: ' . $stmtKnockoutStarted->error);
+        }
+        $knockoutStarted = (int) $stmtKnockoutStarted->get_result()->fetch_assoc()['started'] > 0;
+        $stmtKnockoutStarted->close();
+
+        if ($knockoutStarted) {
+            $conn->rollback();
+            redirectBack($returnPage, 'bracket_locked', $groupName);
+        }
+
+        deleteCategoryMatches($conn, 'knockout_matches', $kategori, 'knockout');
+        if (isBaseTableExists($conn, 'bracket_category_state')) {
+            $stmtKnockoutState = $conn->prepare("
+                DELETE FROM bracket_category_state
+                WHERE category_id = ? AND phase = 'knockout'
+            ");
+            if (!$stmtKnockoutState) {
+                throw new Exception('Gagal mengatur ulang status bagan knockout: ' . $conn->error);
+            }
+            $categoryId = (int) ($bracketConfig['id'] ?? 0);
+            $stmtKnockoutState->bind_param('i', $categoryId);
+            if (!$stmtKnockoutState->execute()) {
+                throw new Exception('Gagal mengatur ulang status bagan knockout: ' . $stmtKnockoutState->error);
+            }
+            $stmtKnockoutState->close();
+        }
+    }
+
+    if ($finishMatch && $score1 > $score2) {
         $winnerId = $team1Id;
         $loserId  = $team2Id;
         $status   = 'Selesai';
-    } elseif ($score2 > $score1) {
+    } elseif ($finishMatch && $score2 > $score1) {
         $winnerId = $team2Id;
         $loserId  = $team1Id;
         $status   = 'Selesai';
     } else {
-        // Seri (Hanya berlaku untuk Group Non-Sumo)
         $winnerId = null;
         $loserId  = null;
-        $status   = 'Belum';
+        $status   = $finishMatch ? 'Selesai' : 'Berlangsung';
     }
 
     // C. UPDATE DATA PERTANDINGAN SAAT INI
@@ -206,6 +323,32 @@ try {
     }
     $stmtUpdate->close();
     saveMatchStartTime($conn, $isGroup ? 'group' : 'knockout', $kategori, $id, $waktuMulai);
+
+    if (!$finishMatch && !$isGroup && $oldWinner !== null) {
+        clearKnockoutSuccessors($conn, $kategori, $id);
+
+        if (isset($match['is_semifinal']) && (int) $match['is_semifinal'] === 1) {
+            $stmtThird = $conn->prepare("
+                SELECT id
+                FROM knockout_matches
+                WHERE kategori = ? AND (is_third_place = 1 OR round_no = 99)
+                LIMIT 1
+            ");
+            if (!$stmtThird) {
+                throw new Exception('Gagal mencari pertandingan juara 3: ' . $conn->error);
+            }
+            $stmtThird->bind_param('s', $kategori);
+            if (!$stmtThird->execute()) {
+                throw new Exception('Gagal mencari pertandingan juara 3: ' . $stmtThird->error);
+            }
+            $thirdMatch = $stmtThird->get_result()->fetch_assoc();
+            $stmtThird->close();
+            if ($thirdMatch) {
+                $thirdSlot = ((int) ($match['match_no'] ?? 0) % 2 === 1) ? 'team1_id' : 'team2_id';
+                clearKnockoutMatchSlot($conn, $kategori, (int) $thirdMatch['id'], $thirdSlot);
+            }
+        }
+    }
 
     // D. KHUSUS SISTEM KNOCKOUT: Teruskan Pemenang ke Babak Selanjutnya
     if (!$isGroup && $status === 'Selesai') {
@@ -242,7 +385,46 @@ try {
 
                     // Reset Babak Turunan jika Pemenang Berubah
                     if ($oldWinner !== null && $oldWinner !== $winnerId) {
-                        resetSubsequentMatches($conn, $kategori, $nextId);
+                        resetKnockoutMatchAndSuccessors($conn, $kategori, $nextId);
+                    }
+                }
+
+                $stageColumn = array_key_exists('babak', $match) ? 'babak' : 'stage';
+                if (stripos((string) ($match[$stageColumn] ?? ''), 'Semifinal') !== false) {
+                    $semifinals = $conn->prepare("
+                        SELECT team1_id, team2_id, score1, score2, status
+                        FROM knockout_matches
+                        WHERE kategori = ? AND round_no = 1 AND {$stageColumn} LIKE '%Semifinal%'
+                        ORDER BY match_no ASC
+                    ");
+                    if (!$semifinals) {
+                        throw new Exception('Gagal membaca hasil semifinal: ' . $conn->error);
+                    }
+                    $semifinals->bind_param('s', $kategori);
+                    if (!$semifinals->execute()) {
+                        throw new Exception('Gagal membaca hasil semifinal: ' . $semifinals->error);
+                    }
+                    $losers = [];
+                    $semiResult = $semifinals->get_result();
+                    while ($semi = $semiResult->fetch_assoc()) {
+                        if ($semi['status'] !== 'Selesai') {
+                            $losers = [];
+                            break;
+                        }
+                        $losers[] = (int) ($semi['score1'] > $semi['score2'] ? $semi['team2_id'] : $semi['team1_id']);
+                    }
+                    $semifinals->close();
+
+                    if (count($losers) === 2 && $losers[0] > 0 && $losers[1] > 0) {
+                        $bronze = $conn->prepare("
+                            UPDATE knockout_matches SET team1_id = ?, team2_id = ?
+                            WHERE kategori = ? AND round_no = 2 AND match_no = 2
+                        ");
+                        $bronze->bind_param('iis', $losers[0], $losers[1], $kategori);
+                        if (!$bronze->execute()) {
+                            throw new Exception('Gagal memajukan peserta ke perebutan juara 3: ' . $bronze->error);
+                        }
+                        $bronze->close();
                     }
                 }
             }
@@ -272,7 +454,7 @@ try {
                         }
 
                         if ($oldWinner !== null && $oldWinner !== $winnerId) {
-                            resetMatchState($conn, $thirdId);
+                            resetKnockoutMatchState($conn, $kategori, $thirdId);
                         }
                     }
                 }
@@ -280,11 +462,18 @@ try {
         }
     }
 
+    if ($isGroup && $status === 'Selesai') {
+        $bracketConfig = getKategoriConfig($kategori, $conn);
+        if ($bracketConfig) {
+            generateGroupKnockoutPhase($conn, $bracketConfig);
+        }
+    }
+
     // Commit Transaksi Database
     $conn->commit();
 
     // Redirect Kembali ke Halaman Asal
-    $finalStatus = ($status === 'Belum') ? 'draw' : 'updated';
+    $finalStatus = $finishMatch ? 'match_finished' : 'score_saved';
     redirectBack($returnPage, $finalStatus, $groupName);
 
 } catch (Throwable $e) {
@@ -319,51 +508,4 @@ try {
     </html>
     <?php
     exit;
-}
-
-/**
- * Helper: Reset Match State
- */
-function resetMatchState($conn, $matchId) {
-    $sql  = "UPDATE knockout_matches SET score1 = 0, score2 = 0, winner_id = NULL, status = 'Belum' WHERE id = ?";
-    $stmt = $conn->prepare($sql);
-    if ($stmt) {
-        $stmt->bind_param("i", $matchId);
-        $stmt->execute();
-        $stmt->close();
-    }
-}
-
-/**
- * Helper: Reset Rekursif Babak Turunan jika pemenang berubah
- */
-function resetSubsequentMatches($conn, $kategori, $currentMatchId) {
-    resetMatchState($conn, $currentMatchId);
-
-    $sql  = "SELECT round_no, match_no FROM knockout_matches WHERE id = ? LIMIT 1";
-    $stmt = $conn->prepare($sql);
-    if (!$stmt) return;
-
-    $stmt->bind_param("i", $currentMatchId);
-    $stmt->execute();
-    $match = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-
-    if (!$match) return;
-
-    $nextRound   = (int) $match['round_no'] + 1;
-    $nextMatchNo = (int) ceil((int) $match['match_no'] / 2);
-
-    $sqlNext  = "SELECT id FROM knockout_matches WHERE kategori = ? AND round_no = ? AND match_no = ? LIMIT 1";
-    $stmtNext = $conn->prepare($sqlNext);
-    if ($stmtNext) {
-        $stmtNext->bind_param("sii", $kategori, $nextRound, $nextMatchNo);
-        $stmtNext->execute();
-        $next = $stmtNext->get_result()->fetch_assoc();
-        $stmtNext->close();
-
-        if ($next) {
-            resetSubsequentMatches($conn, $kategori, (int) $next['id']);
-        }
-    }
 }

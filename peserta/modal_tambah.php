@@ -302,13 +302,13 @@ $daftarKategori = getKategoriOptions();
     >
 
         <option value="">
-            -- Pilih Sesi Pertandingan --
+            -- Otomatis (Dibagi &amp; Dijadwalkan Sistem) --
         </option>
 
         <?php for ($i = 1; $i <= 20; $i++): ?>
 
             <option value="Sesi <?= $i ?>">
-                Sesi <?= $i ?>
+                Sesi <?= $i ?> (Manual)
             </option>
 
         <?php endfor; ?>
@@ -316,8 +316,8 @@ $daftarKategori = getKategoriOptions();
     </select>
 
     <div class="form-text text-secondary">
-        Pilih sesi pertandingan peserta. Sesi dapat dikosongkan
-        jika jadwal pertandingan belum ditentukan.
+        Biarkan pada pilihan <strong>Otomatis</strong> agar sistem langsung membagi sesi
+        dan menentukan jadwal waktu perlombaan sesuai kategori yang dipilih.
     </div>
 
 </div>

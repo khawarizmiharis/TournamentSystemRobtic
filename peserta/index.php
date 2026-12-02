@@ -6,6 +6,7 @@
 
 require "../includes/auth.php";
 require "../config/database.php";
+require_once __DIR__ . '/../bracket/helper.php';
 
 $title = "Data Peserta";
 
@@ -460,7 +461,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $success = 0;
         $skipped = 0;
         $errors = [];
+        $bracketConfigs = [];
 
+        $conn->begin_transaction();
         foreach (array_slice($excelRows, 1) as $excelRowNumber => $row) {
             $displayRow = $excelRowNumber + 2;
 
@@ -506,6 +509,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $importCategoryName = $kategoriMap[$slug]['nama'];
 
             try {
+                $bracketConfig = getKategoriConfig($slug, $conn);
+                if ($bracketConfig) {
+                    assertBracketCanBeRegenerated($conn, $bracketConfig);
+                }
                 $stmt = $conn->prepare(
                     "INSERT INTO {$importTable}
                     (nama_peserta, sekolah, kategori, sesi_pertandingan)
@@ -520,14 +527,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $sesiPertandingan
                 );
 
-                $stmt->execute();
+                if (!$stmt->execute()) {
+                    throw new RuntimeException('Gagal menyimpan data: ' . $stmt->error);
+                }
                 $stmt->close();
 
+                if ($bracketConfig) {
+                    $bracketConfigs[(int) $bracketConfig['id']] = $bracketConfig;
+                }
                 $success++;
             } catch (Throwable $e) {
                 $errors[] = "Baris {$displayRow}: gagal disimpan - " . $e->getMessage();
                 $skipped++;
             }
+        }
+
+        try {
+            foreach ($bracketConfigs as $bracketConfig) {
+                generateAutomaticCategoryBracket($conn, $bracketConfig);
+            }
+            $conn->commit();
+        } catch (Throwable $e) {
+            $conn->rollback();
+            throw $e;
         }
 
         // Simpan hasil import di session agar tidak hilang saat redirect.
@@ -603,28 +625,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // INSERT KE TABEL KATEGORI
         // ====================================================
 
-        $stmt = $conn->prepare(
-            "INSERT INTO {$table}
-            (
-                nama_peserta,
-                sekolah,
-                kategori,
-                sesi_pertandingan
-            )
-            VALUES (?, ?, ?, ?)"
-        );
+        $bracketConfig = getKategoriConfig($postKategori, $conn);
+        $conn->begin_transaction();
+        try {
+            if ($bracketConfig) {
+                assertBracketCanBeRegenerated($conn, $bracketConfig);
+            }
 
+            $stmt = $conn->prepare(
+                "INSERT INTO {$table}
+                (
+                    nama_peserta,
+                    sekolah,
+                    kategori,
+                    sesi_pertandingan
+                )
+                VALUES (?, ?, ?, ?)"
+            );
+            $stmt->bind_param(
+                "ssss",
+                $namaPeserta,
+                $sekolah,
+                $namaKategori,
+                $sesiPertandingan
+            );
+            if (!$stmt->execute()) {
+                throw new RuntimeException('Gagal menambahkan peserta: ' . $stmt->error);
+            }
+            $stmt->close();
 
-        $stmt->bind_param(
-            "ssss",
-            $namaPeserta,
-            $sekolah,
-            $namaKategori,
-            $sesiPertandingan
-        );
-
-
-        $stmt->execute();
+            if ($bracketConfig) {
+                generateAutomaticCategoryBracket($conn, $bracketConfig);
+            }
+            $conn->commit();
+        } catch (Throwable $e) {
+            $conn->rollback();
+            throw $e;
+        }
 
 
         header(
@@ -798,19 +835,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // HAPUS DARI TABEL KATEGORI
         // ====================================================
 
-        $stmt = $conn->prepare(
-            "DELETE FROM {$table}
-             WHERE id = ?"
-        );
+        $bracketConfig = getKategoriConfig($postKategori, $conn);
+        $conn->begin_transaction();
+        try {
+            if ($bracketConfig) {
+                assertBracketCanBeRegenerated($conn, $bracketConfig);
+            }
 
+            $stmt = $conn->prepare(
+                "DELETE FROM {$table}
+                 WHERE id = ?"
+            );
+            $stmt->bind_param("i", $id);
+            if (!$stmt->execute()) {
+                throw new RuntimeException('Gagal menghapus peserta: ' . $stmt->error);
+            }
+            $stmt->close();
 
-        $stmt->bind_param(
-            "i",
-            $id
-        );
-
-
-        $stmt->execute();
+            if ($bracketConfig) {
+                generateAutomaticCategoryBracket($conn, $bracketConfig);
+            }
+            $conn->commit();
+        } catch (Throwable $e) {
+            $conn->rollback();
+            throw $e;
+        }
 
 
         header(
@@ -866,100 +915,60 @@ body {
     font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
 
-/* Header visual SRC 2026 */
-.src-hero {
-    position: relative;
-    overflow: hidden;
-    margin-bottom: 24px;
-    padding: 28px 30px;
-    border-radius: 22px;
-    color: #fff;
-    background:
-        linear-gradient(135deg, rgba(7,26,51,.98), rgba(11,79,138,.96)),
-        radial-gradient(circle at 85% 20%, rgba(217,164,65,.35), transparent 30%);
-    box-shadow: 0 18px 45px rgba(7,26,51,.18);
-}
-
-.src-hero::before,
-.src-hero::after {
-    content: "";
-    position: absolute;
-    border-radius: 50%;
-    pointer-events: none;
-}
-
-.src-hero::before {
-    width: 280px;
-    height: 280px;
-    right: -90px;
-    top: -130px;
-    border: 42px solid rgba(217,164,65,.12);
-}
-
-.src-hero::after {
-    width: 190px;
-    height: 190px;
-    right: 70px;
-    bottom: -120px;
-    border: 28px solid rgba(22,163,106,.12);
-}
-
-.src-hero-content {
-    position: relative;
-    z-index: 2;
-}
-
-.src-kicker {
-    display: inline-flex;
+/* Page heading and actions */
+.peserta-page-heading {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 11px;
-    margin-bottom: 10px;
-    border: 1px solid rgba(255,255,255,.20);
-    border-radius: 999px;
-    background: rgba(255,255,255,.08);
-    color: var(--src-gold-light);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: .12em;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 22px;
+    padding: 22px 24px;
+    border: 1px solid var(--src-border);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(7, 26, 51, .05);
+}
+
+.peserta-page-eyebrow {
+    margin-bottom: 5px;
+    color: var(--src-blue);
+    font-size: .72rem;
+    font-weight: 750;
+    letter-spacing: .08em;
     text-transform: uppercase;
 }
 
-.src-hero h2 {
-    margin: 0 0 7px;
-    font-size: clamp(1.45rem, 2.6vw, 2rem);
-    font-weight: 800;
-    letter-spacing: -.02em;
-}
-
-.src-hero h2 span {
-    color: var(--src-gold-light);
-}
-
-.src-hero p {
+.peserta-page-heading h1 {
     margin: 0;
-    max-width: 780px;
-    color: rgba(255,255,255,.75);
-    font-size: .92rem;
+    color: var(--src-navy);
+    font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+    font-weight: 750;
+    letter-spacing: -.025em;
 }
 
-.src-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    margin-top: 16px;
-    color: #fff;
-    font-size: .82rem;
-    font-weight: 700;
+.peserta-page-heading p {
+    margin: 5px 0 0;
+    color: var(--src-muted);
+    font-size: .9rem;
 }
 
-.src-badge i {
-    color: var(--src-green);
+.peserta-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.peserta-page-actions .btn {
+    min-height: 40px;
+    padding: 8px 13px;
+    border-radius: 9px;
+    font-weight: 650;
 }
 
 /* Cards */
 .card-greentech {
-    background: rgba(255,255,255,.94);
+    background: #fff;
     border: 1px solid var(--src-border);
     border-radius: 18px;
     box-shadow: var(--src-shadow);
@@ -989,9 +998,13 @@ body {
 .table-greentech {
     width: 100%;
     min-width: 650px;
-    color: var(--src-text);
+    --bs-table-bg: #fff;
+    --bs-table-color: var(--src-text);
+    --bs-table-striped-bg: #f8fafc;
+    --bs-table-striped-color: var(--src-text);
+    --bs-table-hover-bg: #f4f9ff;
+    --bs-table-hover-color: var(--src-text);
     border-color: var(--src-border);
-    white-space: nowrap;
 }
 
 .table-greentech thead th {
@@ -1013,12 +1026,11 @@ body {
 
 .table-greentech tbody tr {
     background: #fff;
-    transition: .2s ease;
+    transition: background-color .15s ease;
 }
 
 .table-greentech tbody tr:hover {
     background: #f4f9ff !important;
-    transform: translateY(-1px);
 }
 
 .table-greentech tbody tr:nth-child(even) {
@@ -1027,13 +1039,17 @@ body {
 
 /* Badges */
 .badge-greentech {
-    background: rgba(22,119,200,.08);
+    background: #edf5fd;
     color: var(--src-blue);
-    border: 1px solid rgba(22,119,200,.18);
+    border: 1px solid #d5e7f7;
     font-weight: 700;
     padding: 6px 10px;
     border-radius: 999px;
     font-size: 10px;
+    display: inline-flex;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.35;
 }
 
 /* Buttons */
@@ -1165,34 +1181,35 @@ body {
 
 /* Statistic cards */
 .src-stat {
-    position: relative;
-    overflow: hidden;
-}
-
-.src-stat::after {
-    content: "";
-    position: absolute;
-    right: -28px;
-    top: -28px;
-    width: 90px;
-    height: 90px;
-    border-radius: 50%;
-    border: 18px solid rgba(22,119,200,.06);
+    border-radius: 14px;
 }
 
 .src-stat .card-body {
-    position: relative;
-    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
 }
 
 .src-stat-value {
     color: var(--src-navy) !important;
+    font-size: 1.4rem;
+    text-align: right;
 }
 
 /* Alert */
 .alert {
     border-radius: 14px;
     box-shadow: 0 7px 20px rgba(7,26,51,.06);
+}
+
+.import-format-note {
+    border-color: var(--src-border) !important;
+    background: #f8fafc;
+}
+
+.import-format-note .note-title {
+    color: var(--src-navy);
 }
 
 /* Mobile */
@@ -1202,13 +1219,108 @@ body {
         padding-right: 12px !important;
     }
 
-    .src-hero {
-        padding: 22px 18px;
-        border-radius: 17px;
+    .peserta-page-heading {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 16px;
+        padding: 18px;
     }
 
-    .src-hero h2 {
-        font-size: 1.35rem;
+    .peserta-page-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        justify-content: stretch;
+    }
+
+    .peserta-page-actions .btn {
+        width: 100%;
+    }
+
+    .src-stat-value {
+        font-size: 1.2rem;
+    }
+
+    .table-responsive {
+        overflow: visible;
+    }
+
+    .table-greentech {
+        display: block;
+        min-width: 0;
+    }
+
+    .table-greentech thead {
+        display: none;
+    }
+
+    .table-greentech tbody {
+        display: grid;
+        gap: 10px;
+        padding: 12px;
+    }
+
+    .table-greentech tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 14px;
+        padding: 12px;
+        border: 1px solid var(--src-border);
+        border-radius: 12px;
+    }
+
+    .table-greentech tbody td {
+        display: block;
+        min-width: 0;
+        padding: 0 !important;
+        border: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .table-greentech tbody td::before {
+        display: block;
+        margin-bottom: 3px;
+        color: var(--src-muted);
+        content: attr(data-label);
+        font-size: .64rem;
+        font-weight: 750;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .table-greentech tbody td:nth-child(1) {
+        display: none;
+    }
+
+    .table-greentech tbody td:nth-child(2) {
+        grid-column: 1 / -1;
+    }
+
+    .table-greentech tbody td:last-child {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding-top: 9px !important;
+        border-top: 1px solid var(--src-border);
+    }
+
+    .table-greentech tbody td:last-child::before {
+        flex: 0 0 100%;
+        margin-bottom: 0;
+    }
+
+    .table-greentech tbody td[colspan] {
+        grid-column: 1 / -1;
+        text-align: center;
+    }
+
+    .table-greentech tbody td[colspan]::before {
+        display: none;
+    }
+
+    .table-greentech tbody td form {
+        margin: 0;
     }
 
     .btn {
@@ -1222,7 +1334,7 @@ body {
 }
 </style>
 
-<div class="container-fluid px-3 px-md-4 py-4">
+<div id="peserta-management" class="container-fluid px-3 px-md-4 py-4">
 
 <?php
 // ============================================================
@@ -1231,42 +1343,25 @@ body {
 if ($kategori === ''):
 ?>
 
-   <div class="src-hero">
-    <div class="src-hero-content">
-        <div class="src-kicker"><i class="fas fa-robot"></i> SUKABUMI ROBOTIC COMPETITION 2026</div>
-        <h2>Data <span>Peserta</span> — SRC 2026</h2>
-        <p>Dashboard pengelolaan peserta untuk Sukabumi Robotic Competition 2026 dengan semangat kompetisi, inovasi teknologi, GreenTech &amp; AI.</p>
-        <div class="src-badge"><i class="fas fa-circle"></i> GreenTech &amp; AI · Autonomous Robots for Sustainable Future</div>
-    </div>
-</div>
-
-<div class="d-flex justify-content-between align-items-lg-center flex-column flex-lg-row gap-3 mb-4">
+<div class="peserta-page-heading">
     <div>
-        <h2 class="fw-bold mb-1" style="color:var(--src-navy);">
-            👥 Semua <span style="color:var(--src-blue);">Peserta</span>
-        </h2>
-        <p class="text-muted-greentech mb-0 small">
-            Daftar seluruh peserta dari semua kategori kompetisi SRC 2026.
-        </p>
+        <div class="peserta-page-eyebrow">Manajemen kompetisi</div>
+        <h1>Data Peserta</h1>
+        <p>Kelola peserta dan pendaftaran dari seluruh kategori lomba.</p>
     </div>
-
-    <!-- TOMBOL AKSI -->
-    <div class="d-flex flex-wrap gap-2 w-100 w-lg-auto justify-content-lg-end">
-        <a href="index.php" class="btn btn-outline-greentech flex-fill flex-lg-grow-0" title="Semua Peserta">
-            <i class="fas fa-users"></i> <span class="d-none d-sm-inline">Semua Peserta</span>
-        </a>
-        <button type="button" class="btn btn-greentech-primary flex-fill flex-lg-grow-0" data-bs-toggle="modal" data-bs-target="#modalImportExcel" title="Import Excel">
-            <i class="fas fa-file-import"></i> Import
+    <div class="peserta-page-actions">
+        <button type="button" class="btn btn-greentech-accent" data-bs-toggle="modal" data-bs-target="#modalTambah" title="Tambah Peserta">
+            <i class="fas fa-plus me-1"></i> Tambah Peserta
         </button>
-        <a href="../helpers/export_excel.php" class="btn btn-outline-greentech flex-fill flex-lg-grow-0" title="Export Excel">
-            <i class="fas fa-file-excel text-success"></i> Excel
-        </a>
-        <a href="../helpers/export_pdf.php" class="btn btn-outline-greentech flex-fill flex-lg-grow-0" target="_blank" title="Unduh PDF">
-            <i class="fas fa-file-pdf text-danger"></i> PDF
-        </a>
-        <button type="button" class="btn btn-greentech-accent flex-fill flex-lg-grow-0" data-bs-toggle="modal" data-bs-target="#modalTambah" title="Tambah Peserta">
-            <i class="fas fa-plus"></i> Tambah
+        <button type="button" class="btn btn-greentech-primary" data-bs-toggle="modal" data-bs-target="#modalImportExcel" title="Import Excel">
+            <i class="fas fa-file-import me-1"></i> Import Excel
         </button>
+        <a href="../helpers/export_excel.php" class="btn btn-outline-greentech" title="Export Excel">
+            <i class="fas fa-file-excel text-success me-1"></i> Export Excel
+        </a>
+        <a href="../helpers/export_pdf.php" class="btn btn-outline-greentech" target="_blank" title="Unduh PDF">
+            <i class="fas fa-file-pdf text-danger me-1"></i> Export PDF
+        </a>
     </div>
 </div>
 
@@ -1328,7 +1423,7 @@ if ($kategori === ''):
     ?>
 
     <?php if ($importResultAll): ?>
-        <div class="alert <?= $importResultAll['success'] > 0 ? 'alert-success' : 'alert-warning' ?> bg-dark border-success alert-dismissible fade show">
+        <div class="alert <?= $importResultAll['success'] > 0 ? 'alert-success' : 'alert-warning' ?> alert-dismissible fade show">
             <strong>📥 Import selesai.</strong>
             Berhasil: <strong><?= (int) $importResultAll['success'] ?></strong> data.
             <?php if ((int) $importResultAll['skipped'] > 0): ?>
@@ -1346,7 +1441,7 @@ if ($kategori === ''):
                 </details>
             <?php endif; ?>
 
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php endif; ?>
 
@@ -1420,18 +1515,18 @@ if ($kategori === ''):
                     <?php if (count($semuaPesertaPaginated) > 0): ?>
                         <?php foreach ($semuaPesertaPaginated as $index => $row): ?>
                             <tr>
-                                <td class="ps-3 ps-md-4"><?= $offset + $index + 1 ?></td>
-                                <td>
-                                    <strong class="text-white"><?= htmlspecialchars($row['nama_peserta']) ?></strong>
+                                <td data-label="No" class="ps-3 ps-md-4"><?= $offset + $index + 1 ?></td>
+                                <td data-label="Nama Peserta">
+                                    <strong><?= htmlspecialchars($row['nama_peserta']) ?></strong>
                                 </td>
-                                <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                <td>
+                                <td data-label="Sekolah"><?= htmlspecialchars($row['sekolah']) ?></td>
+                                <td data-label="Kategori">
                                     <span class="badge badge-greentech">
                                         <?= htmlspecialchars($row['kategori'] ?? $kategoriMap[$row['kategori_slug']]['nama']) ?>
                                     </span>
                                 </td>
-                                <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
-                                <td class="pe-3 pe-md-4">
+                                <td data-label="Sesi"><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                <td data-label="Aksi" class="pe-3 pe-md-4">
                                     <a href="index.php?kategori=<?= urlencode($row['kategori_slug']) ?>" class="btn btn-outline-greentech btn-sm">
                                         Kelola
                                     </a>
@@ -1638,31 +1733,24 @@ else:
 ?>
 
     <!-- HEADER KATEGORI -->
-    <div class="src-hero">
-    <div class="src-hero-content">
-        <div class="src-kicker"><i class="fas fa-trophy"></i> SRC 2026 · PESERTA</div>
-        <h2>Kelola <span><?= htmlspecialchars($judulKategori) ?></span></h2>
-        <p>Sukabumi Robotic Competition 2026 · GreenTech &amp; AI: Autonomous Robots for Sustainable Future.</p>
-        <div class="src-badge"><i class="fas fa-circle"></i> Data Peserta Kompetisi</div>
+<div class="peserta-page-heading">
+    <div>
+        <div class="peserta-page-eyebrow">Peserta per kategori</div>
+        <h1><?= htmlspecialchars($judulKategori) ?></h1>
+        <p>Kelola data dan sesi pertandingan untuk kategori ini.</p>
+    </div>
+    <div class="peserta-page-actions">
+        <a href="index.php" class="btn btn-outline-greentech">
+            <i class="fas fa-arrow-left me-1"></i> Semua Peserta
+        </a>
+        <button type="button" class="btn btn-greentech-primary" data-bs-toggle="modal" data-bs-target="#modalImportExcel">
+            <i class="fas fa-file-import me-1"></i> Import Excel
+        </button>
+        <button type="button" class="btn btn-greentech-accent" data-bs-toggle="modal" data-bs-target="#modalTambah">
+            <i class="fas fa-plus me-1"></i> Tambah Peserta
+        </button>
     </div>
 </div>
-
-<div class="d-flex justify-content-between align-items-lg-center flex-column flex-lg-row gap-3 mb-4">
-        <div>
-            <h2 class="fw-bold mb-1" style="color:var(--src-navy);">
-                🤖 <?= htmlspecialchars($judulKategori) ?>
-            </h2>
-            <p class="text-muted-greentech mb-0 small">
-                Kelola data peserta kategori <?= htmlspecialchars($judulKategori) ?>.
-            </p>
-        </div>
-
-        <div class="d-flex flex-wrap gap-2 w-100 w-lg-auto justify-content-lg-end">
-            <a href="index.php" class="btn btn-outline-greentech flex-fill flex-lg-grow-0">
-                <i class="fas fa-arrow-left"></i> Kembali
-            </a>
-        </div>
-    </div>
 
     <!-- NOTIFIKASI -->
     <?php
@@ -1677,7 +1765,7 @@ else:
     ?>
 
     <?php if ($importResult): ?>
-        <div class="alert <?= $importResult['success'] > 0 ? 'alert-success' : 'alert-warning' ?> bg-dark border-success alert-dismissible fade show">
+        <div class="alert <?= $importResult['success'] > 0 ? 'alert-success' : 'alert-warning' ?> alert-dismissible fade show">
             <strong>📥 Import selesai.</strong>
             Berhasil: <strong><?= (int) $importResult['success'] ?></strong>
             data.
@@ -1696,29 +1784,29 @@ else:
                 </details>
             <?php endif; ?>
 
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php endif; ?>
 
     <?php if ($status === 'added'): ?>
-        <div class="alert alert-success bg-dark text-success border-success alert-dismissible fade show">
+        <div class="alert alert-success alert-dismissible fade show">
             ✅ Peserta berhasil ditambahkan.
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php elseif ($status === 'sekolah_kosong'): ?>
-        <div class="alert alert-warning bg-dark text-warning border-warning alert-dismissible fade show">
+        <div class="alert alert-warning alert-dismissible fade show">
             ⚠️ Nama sekolah wajib diisi.
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php elseif ($status === 'updated'): ?>
-        <div class="alert alert-success bg-dark text-success border-success alert-dismissible fade show">
+        <div class="alert alert-success alert-dismissible fade show">
             ✅ Data peserta berhasil diperbarui.
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php elseif ($status === 'deleted'): ?>
-        <div class="alert alert-success bg-dark text-success border-success alert-dismissible fade show">
+        <div class="alert alert-success alert-dismissible fade show">
             ✅ Peserta berhasil dihapus.
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
         </div>
     <?php endif; ?>
 
@@ -1774,16 +1862,16 @@ else:
                     <?php if (count($rows) > 0): ?>
                         <?php foreach ($rows as $index => $row): ?>
                             <tr>
-                                <td class="ps-3 ps-md-4"><?= $offset + $index + 1 ?></td>
-                                <td><strong class="text-white"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
-                                <td><?= htmlspecialchars($row['sekolah']) ?></td>
-                                <td>
+                                <td data-label="No" class="ps-3 ps-md-4"><?= $offset + $index + 1 ?></td>
+                                <td data-label="Nama Peserta"><strong><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                <td data-label="Sekolah"><?= htmlspecialchars($row['sekolah']) ?></td>
+                                <td data-label="Kategori">
                                     <span class="badge badge-greentech">
                                         <?= htmlspecialchars($row['kategori'] ?? $judulKategori) ?>
                                     </span>
                                 </td>
-                                <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
-                                <td class="pe-3 pe-md-4">
+                                <td data-label="Sesi Pertandingan"><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?></td>
+                                <td data-label="Aksi" class="pe-3 pe-md-4">
                                     <button type="button" class="btn btn-greentech-primary btn-sm btn-edit"
                                         data-bs-toggle="modal"
                                         data-bs-target="#modalEdit"
@@ -1950,8 +2038,8 @@ else:
                                 required>
                         </div>
 
-                        <div class="p-3 rounded border" style="border-color: var(--border) !important; background: rgba(0,0,0,.15);">
-                            <div class="fw-bold mb-2" style="color:var(--neon-cyan);">
+                        <div class="import-format-note p-3 rounded border">
+                            <div class="note-title fw-bold mb-2">
                                 Format kolom Excel
                             </div>
                             <div class="small text-muted-greentech">

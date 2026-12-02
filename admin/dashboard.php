@@ -683,6 +683,12 @@ body {
         <a href="../peserta/index.php">
             <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
         </a>
+        <a href="articles.php">
+            <i class="fa-solid fa-newspaper" aria-hidden="true"></i>Kelola Artikel
+        </a>
+        <a href="categories.php">
+            <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
+        </a>
         <details class="admin-sidebar-group">
             <summary>
                 <i class="fa-solid fa-trophy" aria-hidden="true"></i>
@@ -788,35 +794,37 @@ body {
 
     <!-- CATEGORIES SECTION -->
     <div class="card card-greentech shadow mt-4 mb-4">
-        <div class="card-header">
+        <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0 dashboard-section-title"><i class="fa-solid fa-robot" aria-hidden="true"></i> Kategori Turnamen</h5>
+            <a href="categories.php" class="btn btn-sm btn-greentech-primary rounded-pill px-3">
+                <i class="fa-solid fa-pen-to-square me-1"></i>Kelola Kategori
+            </a>
         </div>
         <div class="card-body">
             <div class="row g-2 g-md-3">
                 <?php
-                $kategoriList = [
-                    "Fast Building SD",
-                    "Fast Building TK",
-                    "Line Follower",
-                    "Innovative Challenge",
-                    "Creative Innovation SD",
-                    "Creative Innovation SMP",
-                    "Creative Innovation SMA",
-                    "Coding Scratch SD",
-                    "Sumo 1 Kg",
-                    "Sumo Basic",
-                    "Robot Soccer Junior",
-                    "Robot Soccer Senior"
-                ];
-
-                foreach($kategoriList as $kat){
-                    echo "
-                    <div class='col-6 col-md-4 col-lg-3'>
-                        <div class='category-box'>
-                            <span>$kat</span>
+                $catDashboardQuery = $conn->query("SELECT id, nama, slug, use_bracket, icon FROM categories ORDER BY id ASC");
+                if ($catDashboardQuery && $catDashboardQuery->num_rows > 0) {
+                    while ($c = $catDashboardQuery->fetch_assoc()) {
+                        $cIcon = !empty($c['icon']) ? $c['icon'] : 'fa-robot';
+                        $cBadge = (int)$c['use_bracket'] === 1 ? 'Bagan' : 'Sesi';
+                        $badgeClass = (int)$c['use_bracket'] === 1 ? 'bg-primary' : 'bg-success';
+                        echo "
+                        <div class='col-6 col-md-4 col-lg-3'>
+                            <a href='categories.php' class='text-decoration-none'>
+                                <div class='category-box d-flex align-items-center justify-content-between p-3 h-100'>
+                                    <div class='d-flex align-items-center gap-2'>
+                                        <i class='fa-solid " . htmlspecialchars($cIcon) . " text-primary'></i>
+                                        <span class='text-dark fw-bold'>" . htmlspecialchars($c['nama']) . "</span>
+                                    </div>
+                                    <span class='badge {$badgeClass} rounded-pill' style='font-size:10px;'>{$cBadge}</span>
+                                </div>
+                            </a>
                         </div>
-                    </div>
-                    ";
+                        ";
+                    }
+                } else {
+                    echo "<div class='col-12 text-muted py-3 text-center'>Belum ada kategori lomba.</div>";
                 }
                 ?>
             </div>

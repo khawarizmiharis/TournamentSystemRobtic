@@ -1,7 +1,10 @@
 <?php
 require __DIR__ . "/config/database.php";
+require_once __DIR__ . "/includes/match_schedule.php";
 
-function getPublicMatchState(string $status, int $score1, int $score2): string
+startDueScheduledBracketMatches($conn);
+
+function getPublicMatchState(string $status): string
 {
     $status = trim($status);
     if (in_array($status, ["Selesai", "Menang", "Kalah", "Seri", "Peserta 1 Menang", "Peserta 2 Menang"], true)) {
@@ -10,10 +13,6 @@ function getPublicMatchState(string $status, int $score1, int $score2): string
 
     if ($status === "Berlangsung" || $status === "Live") {
         return "live";
-    }
-
-    if ($score1 > 0 || $score2 > 0) {
-        return "finished";
     }
 
     return "waiting";
@@ -42,7 +41,7 @@ function appendPublicMatchRows(mysqli_result $result, array &$matches, string $s
             "score1" => $score1,
             "score2" => $score2,
             "status" => $status,
-            "state" => getPublicMatchState($status, $score1, $score2),
+            "state" => getPublicMatchState($status),
             "source" => $source,
             "startTime" => (string) ($row["start_time"] ?? ""),
             "updatedAt" => (string) ($row["updated_at"] ?? "")
@@ -89,16 +88,47 @@ function getPublicMatchScores(mysqli $conn): array
         $stmt->close();
     }
 
-    $groupCategories = [
-        "sumo_1kg" => "Sumo 1 Kg",
-        "sumo_basic" => "Sumo Basic"
-    ];
+    $groupCategories = [];
+    $knockoutCategories = [];
+    $catRes = $conn->query("SELECT nama, slug, bracket_mode, participant_table, bracket_key FROM categories WHERE use_bracket = 1 ORDER BY id ASC");
+    if ($catRes) {
+        while ($cRow = $catRes->fetch_assoc()) {
+            $cTable = !empty($cRow["participant_table"])
+                ? $cRow["participant_table"]
+                : preg_replace("/[^a-z0-9_]/", "_", strtolower((string) $cRow["slug"]));
+            if (!preg_match("/^[a-zA-Z0-9_]+$/", $cTable)) {
+                continue;
+            }
+            $tblCheck = $conn->query("SHOW TABLES LIKE '" . $conn->real_escape_string($cTable) . "'");
+            if (!$tblCheck || $tblCheck->num_rows === 0) {
+                continue;
+            }
+            $cMode = $cRow["bracket_mode"] ?? "knockout";
+            $cKey  = !empty($cRow["bracket_key"]) ? $cRow["bracket_key"] : $cRow["nama"];
+            $cName = $cRow["nama"];
 
-    foreach ($groupCategories as $table => $category) {
+            if ($cMode === "group" || $cMode === "group_knockout") {
+                $groupCategories[$cTable] = [$cName, $cKey];
+            }
+            if ($cMode === "knockout" || $cMode === "group_knockout" || $cMode === "group") {
+                // Tetap cek knockout_matches jika pernah digenerate
+                $knockoutCategories[$cTable] = [$cName, $cKey];
+            }
+        }
+    }
+
+    if (empty($groupCategories)) {
+        $groupCategories = [
+            "sumo_1kg" => ["Sumo 1 Kg", "Sumo 1 Kg"],
+            "sumo_basic" => ["Sumo Basic", "Sumo Basic"]
+        ];
+    }
+
+    foreach ($groupCategories as $table => [$category, $databaseCategory]) {
         $stmt = $conn->prepare("
             SELECT
                 gm.id AS id,
-                gm.kategori AS category,
+                ? AS category,
                 CONCAT('Grup ', COALESCE(gm.group_name, '-')) AS stage,
                 gm.id AS match_number,
                 TIME_FORMAT(smt.waktu_mulai, '%H:%i') AS start_time,
@@ -115,18 +145,20 @@ function getPublicMatchScores(mysqli $conn): array
             INNER JOIN `{$table}` t2 ON t2.id = gm.team2_id
             WHERE gm.kategori = ?
         ");
-        $stmt->bind_param("s", $category);
+        $stmt->bind_param("ss", $category, $databaseCategory);
         $stmt->execute();
         appendPublicMatchRows($stmt->get_result(), $matches, "Bagan Grup");
         $stmt->close();
     }
 
-    $knockoutCategories = [
-        "sumo_1kg" => ["Sumo 1 Kg", "Sumo 1 Kg"],
-        "sumo_basic" => ["Sumo Basic", "Sumo Basic"],
-        "robot_soccer_junior" => ["Robot Soccer Junior", "Robot Soccer Junior"],
-        "robot_soccer_open_senior" => ["Robot Soccer Open Senior", "Robot Soccer Senior"]
-    ];
+    if (empty($knockoutCategories)) {
+        $knockoutCategories = [
+            "sumo_1kg" => ["Sumo 1 Kg", "Sumo 1 Kg"],
+            "sumo_basic" => ["Sumo Basic", "Sumo Basic"],
+            "robot_soccer_junior" => ["Robot Soccer Junior", "Robot Soccer Junior"],
+            "robot_soccer_open_senior" => ["Robot Soccer Open Senior", "Robot Soccer Senior"]
+        ];
+    }
 
     foreach ($knockoutCategories as $table => [$category, $databaseCategory]) {
         $stmt = $conn->prepare("
@@ -247,14 +279,13 @@ function publicEscape($value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, "UTF-8");
 }
 
-$categories = [
-    ["Fast Building", "Fast Building SD", "Fast Building TK", "fa-cubes"],
-    ["Robot Race", "Line Follower", "fa-route"],
-    ["Innovation", "Innovative Challenge", "Creative Innovation SD", "Creative Innovation SMP", "Creative Innovation SMA", "fa-lightbulb"],
-    ["Robot Soccer", "Robot Soccer Junior", "Robot Soccer Open Senior", "fa-futbol"],
-    ["Sumo Robot", "Sumo 1 Kg", "Sumo Basic", "fa-shield-halved"],
-    ["Coding", "Coding Scratch SD", "fa-code"]
-];
+$publicCategories = [];
+$catQuery = $conn->query("SELECT id, nama, slug, use_bracket, icon, deskripsi FROM categories ORDER BY id ASC");
+if ($catQuery) {
+    while ($cq = $catQuery->fetch_assoc()) {
+        $publicCategories[] = $cq;
+    }
+}
 
 $lastUpdated = date("H:i:s");
 
@@ -518,21 +549,48 @@ sort($distinctCategories);
         .filter-toolbar {
             display: flex;
             flex-direction: column;
-            gap: 14px;
+            gap: 12px;
             margin-bottom: 22px;
+        }
+
+        .category-carousel {
+            display: grid;
+            grid-template-columns: 38px minmax(0, 1fr) 38px;
+            align-items: center;
+            gap: 9px;
+        }
+
+        .category-carousel-viewport {
+            min-width: 0;
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
+            scroll-behavior: smooth;
+            scroll-snap-type: x proximity;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .category-carousel-viewport::-webkit-scrollbar {
+            display: none;
         }
 
         .filter-pills {
             display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
+            flex-wrap: nowrap;
+            gap: 9px;
+            width: max-content;
+            min-width: 100%;
+            padding: 2px 2px 8px;
         }
 
         .btn-filter-pill {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 7px 14px;
+            flex: 0 0 auto;
+            gap: 8px;
+            max-width: 280px;
+            min-height: 42px;
+            padding: 7px 12px;
             border: 1px solid var(--line);
             border-radius: 999px;
             background: #fff;
@@ -542,6 +600,81 @@ sort($distinctCategories);
             cursor: pointer;
             transition: all .2s ease;
             user-select: none;
+            scroll-snap-align: start;
+        }
+
+        .btn-filter-pill > i {
+            flex: 0 0 auto;
+            color: var(--navy);
+            font-size: 14px;
+        }
+
+        .category-pill-name {
+            max-width: 185px;
+            overflow-wrap: anywhere;
+            line-height: 1.2;
+            text-align: left;
+        }
+
+        .category-carousel-arrow {
+            display: inline-grid;
+            place-items: center;
+            width: 38px;
+            height: 38px;
+            padding: 0;
+            border: 1px solid var(--line);
+            border-radius: 50%;
+            background: #fff;
+            color: var(--navy);
+            cursor: pointer;
+            transition: color .2s ease, background .2s ease, border-color .2s ease, opacity .2s ease;
+        }
+
+        .category-carousel-arrow:hover:not(:disabled) {
+            border-color: var(--navy);
+            background: var(--navy);
+            color: #fff;
+        }
+
+        .category-carousel-arrow:disabled {
+            cursor: default;
+            opacity: .42;
+        }
+
+        .category-carousel-arrow:focus-visible,
+        .category-carousel-dot:focus-visible,
+        .btn-filter-pill:focus-visible {
+            outline: 3px solid rgba(22,119,200,.25);
+            outline-offset: 2px;
+        }
+
+        .category-carousel-dots {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 7px;
+            min-height: 12px;
+            margin-top: 1px;
+        }
+
+        .category-carousel-dots:empty {
+            display: none;
+        }
+
+        .category-carousel-dot {
+            width: 7px;
+            height: 7px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: #d3d9e2;
+            cursor: pointer;
+            transition: background .2s ease, transform .2s ease;
+        }
+
+        .category-carousel-dot.active {
+            background: var(--navy);
+            transform: scale(1.2);
         }
 
         .btn-filter-pill:hover {
@@ -558,8 +691,12 @@ sort($distinctCategories);
         }
 
         .btn-filter-pill .pill-badge {
-            display: inline-block;
-            padding: 2px 7px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 25px;
+            margin-left: auto;
+            padding: 3px 7px;
             border-radius: 999px;
             background: rgba(0, 0, 0, 0.08);
             font-size: 11px;
@@ -568,6 +705,10 @@ sort($distinctCategories);
 
         .btn-filter-pill.active .pill-badge {
             background: rgba(255, 255, 255, 0.22);
+            color: #fff;
+        }
+
+        .btn-filter-pill.active > i {
             color: #fff;
         }
 
@@ -847,6 +988,131 @@ sort($distinctCategories);
             font-weight: 650;
         }
 
+        .hover-white {
+            transition: color .2s ease;
+        }
+
+        .hover-white:hover {
+            color: #fff !important;
+        }
+
+        /* ARTICLE SECTION */
+        .article-section {
+            background: #f8fafc;
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+        }
+
+        .article-card {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 4px 18px rgba(7,26,51,.04);
+            transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+        }
+
+        .article-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 14px 30px rgba(7,26,51,.10);
+            border-color: rgba(22,119,200,.35);
+        }
+
+        .article-card-thumb-wrap {
+            position: relative;
+            width: 100%;
+            height: 190px;
+            overflow: hidden;
+            background: #eef2f6;
+        }
+
+        .article-card-thumb {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform .35s ease;
+        }
+
+        .article-card:hover .article-card-thumb {
+            transform: scale(1.05);
+        }
+
+        .article-card-placeholder {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, rgba(7,26,51,.88), rgba(11,79,138,.92));
+            color: var(--gold-light);
+            font-size: 42px;
+        }
+
+        .article-card-badge {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 750;
+            background: rgba(7,26,51,.85);
+            color: #fff;
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255,255,255,.2);
+        }
+
+        .article-card-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .article-card-title {
+            font-size: 16px;
+            font-weight: 800;
+            line-height: 1.4;
+            margin-bottom: 10px;
+        }
+
+        .article-card-title a {
+            color: var(--navy);
+            transition: color .2s ease;
+        }
+
+        .article-card-title a:hover {
+            color: var(--blue);
+        }
+
+        .article-card-excerpt {
+            font-size: 13px;
+            color: var(--muted);
+            line-height: 1.6;
+            margin-bottom: 14px;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .btn-read-more {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 750;
+            color: var(--blue);
+            text-decoration: none;
+            transition: gap .2s ease, color .2s ease;
+        }
+
+        .btn-read-more:hover {
+            gap: 10px;
+            color: var(--navy);
+        }
+
         .public-footer {
             padding: 22px 0;
             color: rgba(255,255,255,.65);
@@ -887,6 +1153,31 @@ sort($distinctCategories);
                 flex-direction: column;
             }
 
+            .category-carousel {
+                grid-template-columns: 32px minmax(0, 1fr) 32px;
+                gap: 6px;
+            }
+
+            .category-carousel-arrow {
+                width: 32px;
+                height: 32px;
+            }
+
+            .filter-pills {
+                gap: 7px;
+            }
+
+            .btn-filter-pill {
+                max-width: 245px;
+                min-height: 38px;
+                gap: 7px;
+                padding: 6px 9px;
+            }
+
+            .category-pill-name {
+                max-width: 155px;
+            }
+
             .match-card {
                 padding: 14px;
             }
@@ -912,9 +1203,11 @@ sort($distinctCategories);
                 <img src="assets/img/logo.png" alt="">
                 <span>SRC <strong>2026</strong></span>
             </a>
-            <a class="login-link" href="admin/login.php">
-                <i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i>Login
-            </a>
+            <div class="d-flex align-items-center gap-3">
+                <a class="login-link" href="admin/login.php">
+                    <i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i>Login
+                </a>
+            </div>
         </div>
     </header>
 
@@ -956,26 +1249,34 @@ sort($distinctCategories);
                 </div>
 
                 <div class="filter-toolbar">
-                    <div class="filter-pills" role="tablist" aria-label="Filter kategori sumber pertandingan">
-                        <button type="button" class="btn-filter-pill active" data-filter="all">
-                            <i class="fa-solid fa-layer-group"></i> Semua Pertandingan <span class="pill-badge" id="badgeAll"><?= $totalMatchesCount ?></span>
+                    <div class="category-carousel" aria-label="Kategori perlombaan">
+                        <button type="button" class="category-carousel-arrow" id="categoryCarouselPrev" aria-label="Geser kategori ke kiri" disabled>
+                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn-filter-pill" data-filter="scored">
-                            <i class="fa-solid fa-trophy"></i> Sudah Ada Skor <span class="pill-badge" id="badgeScored"><?= $scoredCount ?></span>
-                        </button>
-                        <button type="button" class="btn-filter-pill" data-filter="live">
-                            <i class="fa-solid fa-bolt"></i> Sedang Berlangsung <span class="pill-badge" id="badgeLive"><?= $liveCount ?></span>
-                        </button>
-                        <button type="button" class="btn-filter-pill" data-filter="bagan">
-                            <i class="fa-solid fa-sitemap"></i> Bagan <span class="pill-badge" id="badgeBagan"><?= $baganCount ?></span>
-                        </button>
-                        <button type="button" class="btn-filter-pill" data-filter="sesi">
-                            <i class="fa-solid fa-stopwatch"></i> Sesi Tanding <span class="pill-badge" id="badgeSesi"><?= $sesiCount ?></span>
-                        </button>
-                        <button type="button" class="btn-filter-pill" data-filter="nonmatch">
-                            <i class="fa-solid fa-list-ol"></i> Penilaian Kategori Lain <span class="pill-badge" id="badgeNonMatch"><?= $nonMatchCount ?></span>
+                        <div class="category-carousel-viewport" id="categoryCarouselViewport">
+                            <div class="filter-pills" id="categoryFilterPills" role="tablist" aria-label="Filter kategori perlombaan">
+                                <button type="button" class="btn-filter-pill active" data-category="all" role="tab" aria-selected="true">
+                                    <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                                    <span class="category-pill-name">Semua Kategori</span>
+                                    <span class="pill-badge" id="badgeCategoryAll"><?= $totalMatchesCount + $nonMatchCount ?></span>
+                                </button>
+                                <?php foreach ($distinctCategories as $cat):
+                                    $catCount = count(array_filter($matches, static fn(array $m): bool => $m["category"] === $cat))
+                                              + count(array_filter($sessionScores, static fn(array $s): bool => $s["category"] === $cat));
+                                ?>
+                                    <button type="button" class="btn-filter-pill" data-category="<?= publicEscape($cat) ?>" role="tab" aria-selected="false">
+                                        <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                                        <span class="category-pill-name"><?= publicEscape($cat) ?></span>
+                                        <span class="pill-badge" data-cat-badge="<?= publicEscape($cat) ?>"><?= $catCount ?></span>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <button type="button" class="category-carousel-arrow" id="categoryCarouselNext" aria-label="Geser kategori ke kanan">
+                            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
                         </button>
                     </div>
+                    <div class="category-carousel-dots" id="categoryCarouselDots" aria-label="Posisi kategori"></div>
 
                     <div class="filter-controls">
                         <div class="filter-search-box">
@@ -983,11 +1284,13 @@ sort($distinctCategories);
                             <input type="text" id="searchInput" class="filter-search-input" placeholder="Cari tim, peserta, atau sekolah..." aria-label="Cari tim, peserta, atau sekolah">
                         </div>
                         <div>
-                            <select id="categorySelect" class="filter-select" aria-label="Filter berdasarkan kategori">
-                                <option value="all">Semua Kategori (<?= count($distinctCategories) ?>)</option>
-                                <?php foreach ($distinctCategories as $cat): ?>
-                                    <option value="<?= publicEscape($cat) ?>"><?= publicEscape($cat) ?></option>
-                                <?php endforeach; ?>
+                            <select id="statusFilterSelect" class="filter-select" aria-label="Filter status pertandingan">
+                                <option value="all">Semua Status (<?= $totalMatchesCount ?>)</option>
+                                <option value="scored">Sudah Ada Skor (<?= $scoredCount ?>)</option>
+                                <option value="live">Sedang Berlangsung (<?= $liveCount ?>)</option>
+                                <option value="bagan">Sumber: Bagan (<?= $baganCount ?>)</option>
+                                <option value="sesi">Sumber: Sesi Tanding (<?= $sesiCount ?>)</option>
+                                <option value="nonmatch">Penilaian Kategori Lain (<?= $nonMatchCount ?>)</option>
                             </select>
                         </div>
                     </div>
@@ -1011,19 +1314,26 @@ sort($distinctCategories);
                     <p>Kompetisi mencakup berbagai bidang robotika, inovasi, dan pemrograman.</p>
                 </div>
                 <div class="row g-3">
-                    <?php foreach ($categories as $category): ?>
-                        <div class="col-12 col-sm-6 col-lg-4">
-                            <article class="category-card">
-                                <div class="category-icon"><i class="fa-solid <?= publicEscape($category[count($category) - 1]) ?>" aria-hidden="true"></i></div>
-                                <h3><?= publicEscape($category[0]) ?></h3>
-                                <div class="category-list">
-                                    <?php foreach (array_slice($category, 1, -1) as $name): ?>
-                                        <span class="category-pill"><?= publicEscape($name) ?></span>
-                                    <?php endforeach; ?>
-                                </div>
-                            </article>
-                        </div>
-                    <?php endforeach; ?>
+                    <?php if (!empty($publicCategories)): ?>
+                        <?php foreach ($publicCategories as $category): ?>
+                            <div class="col-12 col-sm-6 col-lg-4">
+                                <article class="category-card d-flex flex-column">
+                                    <div class="d-flex align-items-center justify-content-between mb-3">
+                                        <div class="category-icon mb-0">
+                                            <i class="fa-solid <?= publicEscape(!empty($category['icon']) ? $category['icon'] : 'fa-robot') ?>" aria-hidden="true"></i>
+                                        </div>
+                                        <span class="category-pill <?= (int)$category['use_bracket'] === 1 ? 'border-primary text-primary' : 'border-success text-success' ?>">
+                                            <i class="fa-solid <?= (int)$category['use_bracket'] === 1 ? 'fa-sitemap' : 'fa-stopwatch' ?> me-1"></i><?= (int)$category['use_bracket'] === 1 ? 'Bagan' : 'Sesi' ?>
+                                        </span>
+                                    </div>
+                                    <h3 class="mb-2"><?= publicEscape($category['nama']) ?></h3>
+                                    <?php if (!empty($category['deskripsi'])): ?>
+                                        <p class="small text-muted mb-0 flex-grow-1"><?= publicEscape($category['deskripsi']) ?></p>
+                                    <?php endif; ?>
+                                </article>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
                 </div>
             </div>
         </section>
@@ -1050,7 +1360,112 @@ sort($distinctCategories);
         const heroMatchCount = document.getElementById("heroMatchCount");
         const heroScoredCount = document.getElementById("heroScoredCount");
         const searchInput = document.getElementById("searchInput");
-        const categorySelect = document.getElementById("categorySelect");
+        const statusFilterSelect = document.getElementById("statusFilterSelect");
+        const categoryFilterPills = document.getElementById("categoryFilterPills");
+        const categoryCarouselViewport = document.getElementById("categoryCarouselViewport");
+        const categoryCarouselPrev = document.getElementById("categoryCarouselPrev");
+        const categoryCarouselNext = document.getElementById("categoryCarouselNext");
+        const categoryCarouselDots = document.getElementById("categoryCarouselDots");
+        let categoryCarouselDotCount = -1;
+        let categoryCarouselFrame = 0;
+
+        function getCategoryParticipantCount(categoryName) {
+            const participantNames = new Set();
+
+            allMatches.forEach(match => {
+                if (match.category !== categoryName) return;
+                [match.team1, match.team2].forEach(name => {
+                    const normalizedName = String(name || '').trim().toLowerCase();
+                    if (normalizedName) participantNames.add(normalizedName);
+                });
+            });
+
+            allSessionScores.forEach(item => {
+                if (item.category !== categoryName) return;
+                const normalizedName = String(item.name || '').trim().toLowerCase();
+                if (normalizedName) participantNames.add(normalizedName);
+            });
+
+            return participantNames.size;
+        }
+
+        function updateCategoryCarousel() {
+            if (!categoryCarouselViewport || !categoryCarouselDots) return;
+
+            const maxScroll = Math.max(0, categoryCarouselViewport.scrollWidth - categoryCarouselViewport.clientWidth);
+            const canScroll = maxScroll > 1;
+            const pageCount = canScroll
+                ? Math.ceil(categoryCarouselViewport.scrollWidth / categoryCarouselViewport.clientWidth)
+                : 0;
+
+            if (categoryCarouselPrev) {
+                categoryCarouselPrev.disabled = !canScroll || categoryCarouselViewport.scrollLeft <= 1;
+            }
+            if (categoryCarouselNext) {
+                categoryCarouselNext.disabled = !canScroll || categoryCarouselViewport.scrollLeft >= maxScroll - 1;
+            }
+
+            if (pageCount !== categoryCarouselDotCount) {
+                categoryCarouselDots.replaceChildren();
+                categoryCarouselDotCount = pageCount;
+
+                for (let index = 0; index < pageCount; index += 1) {
+                    const dot = document.createElement('button');
+                    dot.type = 'button';
+                    dot.className = 'category-carousel-dot';
+                    dot.setAttribute('aria-label', `Tampilkan bagian kategori ${index + 1} dari ${pageCount}`);
+                    dot.addEventListener('click', () => {
+                        const currentMaxScroll = Math.max(0, categoryCarouselViewport.scrollWidth - categoryCarouselViewport.clientWidth);
+                        const targetScroll = pageCount > 1 ? currentMaxScroll * index / (pageCount - 1) : 0;
+                        categoryCarouselViewport.scrollTo({ left: targetScroll, behavior: 'smooth' });
+                    });
+                    categoryCarouselDots.append(dot);
+                }
+            }
+
+            const currentPage = pageCount > 1 && canScroll
+                ? Math.round((categoryCarouselViewport.scrollLeft / maxScroll) * (pageCount - 1))
+                : 0;
+            categoryCarouselDots.querySelectorAll('.category-carousel-dot').forEach((dot, index) => {
+                const isActive = index === currentPage;
+                dot.classList.toggle('active', isActive);
+                if (isActive) {
+                    dot.setAttribute('aria-current', 'true');
+                } else {
+                    dot.removeAttribute('aria-current');
+                }
+            });
+        }
+
+        if (categoryCarouselViewport) {
+            categoryCarouselViewport.addEventListener('scroll', () => {
+                if (categoryCarouselFrame) return;
+                categoryCarouselFrame = window.requestAnimationFrame(() => {
+                    categoryCarouselFrame = 0;
+                    updateCategoryCarousel();
+                });
+            }, { passive: true });
+
+            window.addEventListener('resize', updateCategoryCarousel);
+        }
+
+        if (categoryCarouselPrev && categoryCarouselViewport) {
+            categoryCarouselPrev.addEventListener('click', () => {
+                categoryCarouselViewport.scrollBy({
+                    left: -Math.max(180, categoryCarouselViewport.clientWidth * .75),
+                    behavior: 'smooth'
+                });
+            });
+        }
+
+        if (categoryCarouselNext && categoryCarouselViewport) {
+            categoryCarouselNext.addEventListener('click', () => {
+                categoryCarouselViewport.scrollBy({
+                    left: Math.max(180, categoryCarouselViewport.clientWidth * .75),
+                    behavior: 'smooth'
+                });
+            });
+        }
 
         function updateBadgeCounts() {
             const totalMatches = allMatches.length;
@@ -1060,18 +1475,36 @@ sort($distinctCategories);
             const sesi = allMatches.filter(m => m.source === 'Sesi').length;
             const nonMatch = allSessionScores.length;
 
-            const bAll = document.getElementById("badgeAll");
-            if (bAll) bAll.textContent = String(totalMatches);
-            const bScored = document.getElementById("badgeScored");
-            if (bScored) bScored.textContent = String(scored);
-            const bLive = document.getElementById("badgeLive");
-            if (bLive) bLive.textContent = String(live);
-            const bBagan = document.getElementById("badgeBagan");
-            if (bBagan) bBagan.textContent = String(bagan);
-            const bSesi = document.getElementById("badgeSesi");
-            if (bSesi) bSesi.textContent = String(sesi);
-            const bNonMatch = document.getElementById("badgeNonMatch");
-            if (bNonMatch) bNonMatch.textContent = String(nonMatch);
+            const badgeCategoryAll = document.getElementById("badgeCategoryAll");
+            const categoryNames = categoryFilterPills
+                ? Array.from(categoryFilterPills.querySelectorAll(".btn-filter-pill"))
+                    .map(button => button.dataset.category)
+                    .filter(categoryName => categoryName && categoryName !== 'all')
+                : [];
+            const totalParticipants = categoryNames.reduce(
+                (total, categoryName) => total + getCategoryParticipantCount(categoryName),
+                0
+            );
+            if (badgeCategoryAll) badgeCategoryAll.textContent = String(totalParticipants);
+
+            document.querySelectorAll("[data-cat-badge]").forEach(badge => {
+                const catName = badge.getAttribute("data-cat-badge");
+                badge.textContent = String(getCategoryParticipantCount(catName));
+            });
+
+            if (statusFilterSelect) {
+                const optLabels = {
+                    all: `Semua Status (${totalMatches})`,
+                    scored: `Sudah Ada Skor (${scored})`,
+                    live: `Sedang Berlangsung (${live})`,
+                    bagan: `Sumber: Bagan (${bagan})`,
+                    sesi: `Sumber: Sesi Tanding (${sesi})`,
+                    nonmatch: `Penilaian Kategori Lain (${nonMatch})`
+                };
+                Array.from(statusFilterSelect.options).forEach(opt => {
+                    if (optLabels[opt.value]) opt.textContent = optLabels[opt.value];
+                });
+            }
 
             if (heroMatchCount) heroMatchCount.textContent = String(totalMatches);
             if (heroScoredCount) heroScoredCount.textContent = String(scored);
@@ -1202,40 +1635,18 @@ sort($distinctCategories);
         function applyFilters() {
             const q = currentSearch.trim().toLowerCase();
 
-            if (currentFilter === 'nonmatch') {
-                scoreGrid.classList.add("d-none");
-                nonMatchGrid.classList.remove("d-none");
-                nonMatchGrid.replaceChildren();
-
-                let filtered = allSessionScores.filter(item => {
-                    if (currentCategory !== 'all' && item.category !== currentCategory) {
-                        return false;
-                    }
-                    if (q !== '') {
-                        const hay = (item.name + ' ' + item.school + ' ' + item.category + ' ' + item.stage).toLowerCase();
-                        if (!hay.includes(q)) return false;
-                    }
-                    return true;
-                });
-
-                if (filtered.length === 0) {
-                    const empty = document.createElement("div");
-                    empty.className = "empty-score";
-                    empty.innerHTML = '<i class="fa-regular fa-folder-open fs-3 mb-2 d-block"></i>Tidak ada data penilaian sesi yang sesuai filter.';
-                    nonMatchGrid.append(empty);
-                } else {
-                    const frag = document.createDocumentFragment();
-                    filtered.forEach((item, idx) => frag.append(createSessionCard(item, idx + 1)));
-                    nonMatchGrid.append(frag);
+            const filteredSessions = allSessionScores.filter(item => {
+                if (currentCategory !== 'all' && item.category !== currentCategory) {
+                    return false;
                 }
-                return;
-            }
+                if (q !== '') {
+                    const hay = (item.name + ' ' + item.school + ' ' + item.category + ' ' + item.stage).toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
 
-            nonMatchGrid.classList.add("d-none");
-            scoreGrid.classList.remove("d-none");
-            scoreGrid.replaceChildren();
-
-            let filtered = allMatches.filter(m => {
+            const filteredMatches = allMatches.filter(m => {
                 if (currentFilter === 'scored') {
                     if (!(m.score1 > 0 || m.score2 > 0 || m.state === 'finished')) return false;
                 } else if (currentFilter === 'live') {
@@ -1258,30 +1669,69 @@ sort($distinctCategories);
                 return true;
             });
 
-            if (filtered.length === 0) {
+            const showSessionOnly =
+                currentFilter === 'nonmatch' ||
+                (currentCategory !== 'all' && filteredMatches.length === 0 && filteredSessions.length > 0);
+
+            if (showSessionOnly) {
+                scoreGrid.classList.add("d-none");
+                nonMatchGrid.classList.remove("d-none");
+                nonMatchGrid.replaceChildren();
+
+                if (filteredSessions.length === 0) {
+                    const empty = document.createElement("div");
+                    empty.className = "empty-score";
+                    empty.innerHTML = '<i class="fa-regular fa-folder-open fs-3 mb-2 d-block"></i>Tidak ada data penilaian sesi yang sesuai filter.';
+                    nonMatchGrid.append(empty);
+                } else {
+                    const frag = document.createDocumentFragment();
+                    filteredSessions.forEach((item, idx) => frag.append(createSessionCard(item, idx + 1)));
+                    nonMatchGrid.append(frag);
+                }
+                return;
+            }
+
+            nonMatchGrid.classList.add("d-none");
+            scoreGrid.classList.remove("d-none");
+            scoreGrid.replaceChildren();
+
+            if (filteredMatches.length === 0) {
                 const empty = document.createElement("div");
                 empty.className = "empty-score";
-                empty.innerHTML = '<i class="fa-regular fa-calendar-xmark fs-3 mb-2 d-block"></i>Tidak ada pertandingan yang sesuai dengan filter.';
+                empty.innerHTML = '<i class="fa-regular fa-calendar-xmark fs-3 mb-2 d-block"></i>Tidak ada pertandingan yang sesuai dengan kategori/filter.';
                 scoreGrid.append(empty);
             } else {
                 const frag = document.createDocumentFragment();
-                filtered.forEach(m => frag.append(createMatchCard(m)));
+                filteredMatches.forEach(m => frag.append(createMatchCard(m)));
                 scoreGrid.append(frag);
             }
         }
 
-        document.querySelectorAll(".btn-filter-pill").forEach(btn => {
-            btn.addEventListener("click", () => {
-                document.querySelectorAll(".btn-filter-pill").forEach(b => b.classList.remove("active"));
-                btn.classList.add("active");
-                currentFilter = btn.dataset.filter;
-                applyFilters();
-            });
-        });
+        function selectCategoryPill(categoryName) {
+            currentCategory = categoryName || 'all';
+            if (categoryFilterPills) {
+                categoryFilterPills.querySelectorAll(".btn-filter-pill").forEach(btn => {
+                    const isActive = btn.dataset.category === currentCategory;
+                    btn.classList.toggle("active", isActive);
+                    btn.setAttribute("aria-selected", String(isActive));
+                });
+            }
+            applyFilters();
+        }
 
-        if (categorySelect) {
-            categorySelect.addEventListener("change", () => {
-                currentCategory = categorySelect.value;
+        if (categoryFilterPills) {
+            categoryFilterPills.querySelectorAll(".btn-filter-pill").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    selectCategoryPill(btn.dataset.category);
+                });
+            });
+        }
+
+        updateCategoryCarousel();
+
+        if (statusFilterSelect) {
+            statusFilterSelect.addEventListener("change", () => {
+                currentFilter = statusFilterSelect.value;
                 applyFilters();
             });
         }

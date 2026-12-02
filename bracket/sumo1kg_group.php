@@ -19,6 +19,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/../includes/participant_actions.php';
+require_once __DIR__ . '/helper.php';
 
 
 /*
@@ -27,9 +28,10 @@ require_once __DIR__ . '/../includes/participant_actions.php';
 |--------------------------------------------------------------------------
 */
 
-$kategori     = 'Sumo 1 Kg';
+$catMeta      = getBracketCategoryByTable($conn, 'sumo_1kg', ['nama' => 'Sumo 1 Kg', 'bracket_key' => 'Sumo 1 Kg']);
+$kategori     = $catMeta['bracket_key'];
 $tablePeserta = 'sumo_1kg';
-$title        = 'Sumo 1 Kg - Tournament Stage';
+$title        = $catMeta['nama'] . ' - Tournament Stage';
 
 
 /*
@@ -610,19 +612,30 @@ if ($stmtK) {
             </p>
         </div>
 
-        <div>
-            <a
-                href="generate_group.php?kategori=<?= urlencode($kategori) ?>"
-                class="btn btn-greentech-warning px-3 py-2"
-                onclick="return confirm('Generate ulang Group akan mereset jadwal dan hasil pertandingan. Lanjutkan?');"
-            >
-                <i class="fas fa-random me-1"></i> Generate Ulang Group
-            </a>
+        <div class="text-success small fw-semibold">
+            <i class="fas fa-wand-magic-sparkles me-1"></i> Bagan grup diperbarui otomatis saat peserta ditambahkan.
         </div>
     </div>
 
     <!-- NOTIFIKASI STATUS -->
-    <?php if (($_GET['status'] ?? '') === 'updated'): ?>
+    <?php if (($_GET['status'] ?? '') === 'score_saved'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow">
+            <i class="fas fa-save me-1"></i>
+            Skor berhasil disimpan. Pertandingan tetap berstatus Berlangsung.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'match_finished'): ?>
+        <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow">
+            <i class="fas fa-check-circle me-1"></i>
+            Pertandingan selesai dan hasil akhir berhasil disimpan.
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'draw'): ?>
+        <div class="alert alert-warning alert-dismissible fade show border-0 shadow">
+            Skor seri tidak dapat digunakan untuk menyelesaikan pertandingan Sumo/Knockout.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    <?php elseif (($_GET['status'] ?? '') === 'updated'): ?>
         <div class="alert alert-success alert-dismissible fade show bg-success text-white border-0 shadow">
             <i class="fas fa-check-circle me-1"></i>
             Data pertandingan & Phase 2 berhasil diperbarui!
@@ -633,8 +646,16 @@ if ($stmtK) {
             Waktu mulai pertandingan berhasil disimpan.
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
         </div>
+    <?php elseif (($_GET['status'] ?? '') === 'live_updated'): ?>
+        <div class="alert alert-warning alert-dismissible fade show border-0 shadow">
+            <i class="fas fa-broadcast-tower me-1"></i>
+            Status pertandingan berhasil diubah menjadi <strong>Sedang Berlangsung</strong> dan tampil di Live Score!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
     <?php elseif (($_GET['status'] ?? '') === 'invalid_time'): ?>
         <div class="alert alert-danger">Format waktu mulai tidak valid; gunakan HH:MM.</div>
+    <?php elseif (($_GET['status'] ?? '') === 'bracket_unconfirmed'): ?>
+        <div class="alert alert-warning">Konfirmasi bagan pada halaman Manajemen Bagan sebelum pertandingan dimulai.</div>
     <?php endif; ?>
 
     <!-- GROUP STAGE SECTION -->
@@ -697,7 +718,7 @@ if ($stmtK) {
                                                 $score1 = (int) $m['score1'];
                                                 $score2 = (int) $m['score2'];
 
-                                                if ($m['status'] === 'Selesai' || $score1 > 0 || $score2 > 0) {
+                                                if (($m['status'] ?? '') === 'Selesai') {
                                                     if ($score1 > $score2) {
                                                         $winnerName = $m['team1'] ?? 'Peserta 1';
                                                     } elseif ($score2 > $score1) {
@@ -705,15 +726,9 @@ if ($stmtK) {
                                                     } else {
                                                         $winnerName = 'Seri';
                                                     }
-                                                    ?>
-                                                    <span class="badge bg-success text-white fw-bold px-2 py-1" style="font-size: 11px;">
-                                                        <i class="fas fa-trophy text-warning me-1"></i> <?= htmlspecialchars($winnerName, ENT_QUOTES, 'UTF-8') ?>
-                                                    </span>
-                                                    <?php
+                                                    echo renderMatchStatusBadge('Selesai', $winnerName);
                                                 } else {
-                                                    ?>
-                                                    <span class="badge bg-secondary bg-opacity-20 text-secondary border border-secondary px-2 py-1" style="font-size: 11px;">Belum</span>
-                                                    <?php
+                                                    echo renderMatchStatusBadge((string) ($m['status'] ?? 'Belum'));
                                                 }
                                             ?>
                                         </td>
@@ -730,9 +745,19 @@ if ($stmtK) {
                                                 <span class="text-secondary small fw-bold">VS</span>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $m['score2'] ?>" min="0" required>
 
-                                                <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1">
+                                                <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan skor" aria-label="Simpan skor">
                                                     <i class="fas fa-save"></i>
                                                 </button>
+                                                <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm px-2 py-1" title="Selesaikan pertandingan" aria-label="Selesaikan pertandingan" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                        <i class="fas fa-flag-checkered"></i>
+                                                    </button>
+                                                <?php endif; ?>
+                                                <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="set_live" value="1" class="btn <?= (($m['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm px-2 py-1" title="Tandai Sedang Berlangsung">
+                                                        <i class="fas fa-play"></i>
+                                                    </button>
+                                                <?php endif; ?>
                                                 <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
                                                     <i class="fas fa-clock"></i>
                                                 </button>
@@ -871,11 +896,12 @@ if ($stmtK) {
                                                 <?php endif; ?>
                                             </td>
                                             <td class="text-center">
-                                                <div class="d-flex align-items-center justify-content-center gap-1">
+                                                <div class="d-flex align-items-center justify-content-center gap-1 mb-1">
                                                     <span class="score-badge"><?= (int) $semi['score1'] ?></span>
                                                     <span class="text-muted small">-</span>
                                                     <span class="score-badge"><?= (int) $semi['score2'] ?></span>
                                                 </div>
+                                                <?= renderMatchStatusBadge((string) ($semi['status'] ?? 'Belum')) ?>
                                             </td>
                                             <td>
                                                 <div class="team-name"><?= htmlspecialchars($semi['team2'] ?? ($index === 0 ? 'Runner Up Group B' : 'Runner Up Group A'), ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $semi['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
@@ -890,9 +916,19 @@ if ($stmtK) {
                                                     <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($semi['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                     <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $semi['score1'] ?>" min="0" required>
                                                     <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $semi['score2'] ?>" min="0" required>
-                                                    <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan">
+                                                    <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan skor" aria-label="Simpan skor">
                                                         <i class="fas fa-save"></i>
                                                     </button>
+                                                    <?php if (($semi['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                        <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm px-2 py-1" title="Selesaikan pertandingan" aria-label="Selesaikan pertandingan" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                            <i class="fas fa-flag-checkered"></i>
+                                                        </button>
+                                                    <?php endif; ?>
+                                                    <?php if (($semi['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                        <button type="submit" name="set_live" value="1" class="btn <?= (($semi['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm px-2 py-1" title="Tandai Sedang Berlangsung">
+                                                            <i class="fas fa-play"></i>
+                                                        </button>
+                                                    <?php endif; ?>
                                                     <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
                                                         <i class="fas fa-clock"></i>
                                                     </button>
@@ -943,11 +979,12 @@ if ($stmtK) {
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-center">
-                                            <div class="d-flex align-items-center justify-content-center gap-1">
+                                            <div class="d-flex align-items-center justify-content-center gap-1 mb-1">
                                                 <span class="score-badge"><?= (int) $j3['score1'] ?></span>
                                                 <span class="text-muted small">-</span>
                                                 <span class="score-badge"><?= (int) $j3['score2'] ?></span>
                                             </div>
+                                            <?= renderMatchStatusBadge((string) ($j3['status'] ?? 'Belum')) ?>
                                         </td>
                                         <td>
                                             <div class="team-name"><?= htmlspecialchars($j3['team2'] ?? 'Kalah SF 2', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $j3['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
@@ -962,9 +999,19 @@ if ($stmtK) {
                                                 <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($j3['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $j3['score1'] ?>" min="0" required>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $j3['score2'] ?>" min="0" required>
-                                                <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan">
+                                                <button type="submit" class="btn btn-greentech-success btn-sm px-2 py-1" title="Simpan skor" aria-label="Simpan skor">
                                                     <i class="fas fa-save"></i>
                                                 </button>
+                                                <?php if (($j3['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm px-2 py-1" title="Selesaikan pertandingan" aria-label="Selesaikan pertandingan" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                        <i class="fas fa-flag-checkered"></i>
+                                                    </button>
+                                                <?php endif; ?>
+                                                <?php if (($j3['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="set_live" value="1" class="btn <?= (($j3['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm px-2 py-1" title="Tandai Sedang Berlangsung">
+                                                        <i class="fas fa-play"></i>
+                                                    </button>
+                                                <?php endif; ?>
                                                 <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
                                                     <i class="fas fa-clock"></i>
                                                 </button>
@@ -1007,11 +1054,12 @@ if ($stmtK) {
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-center">
-                                            <div class="d-flex align-items-center justify-content-center gap-1">
+                                            <div class="d-flex align-items-center justify-content-center gap-1 mb-1">
                                                 <span class="score-badge border border-warning text-warning"><?= (int) $fn['score1'] ?></span>
                                                 <span class="text-muted small">-</span>
                                                 <span class="score-badge border border-warning text-warning"><?= (int) $fn['score2'] ?></span>
                                             </div>
+                                            <?= renderMatchStatusBadge((string) ($fn['status'] ?? 'Belum')) ?>
                                         </td>
                                         <td>
                                             <div class="team-name text-warning fw-bold"><?= htmlspecialchars($fn['team2'] ?? 'Menang SF 2', ENT_QUOTES, 'UTF-8') ?><?= participantEditAction((int) $fn['team2_id'], 'sumo_1kg', 'sumo1kg_group') ?></div>
@@ -1026,9 +1074,19 @@ if ($stmtK) {
                                                 <input type="time" class="form-control form-control-sm form-control-dark" name="waktu_mulai" value="<?= htmlspecialchars($fn['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Waktu mulai pertandingan">
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score1" value="<?= (int) $fn['score1'] ?>" min="0" required>
                                                 <input type="number" class="form-control form-control-sm form-control-dark" name="score2" value="<?= (int) $fn['score2'] ?>" min="0" required>
-                                                <button type="submit" class="btn btn-greentech-warning btn-sm px-2 py-1" title="Simpan">
+                                                <button type="submit" class="btn btn-greentech-warning btn-sm px-2 py-1" title="Simpan skor" aria-label="Simpan skor">
                                                     <i class="fas fa-save"></i>
                                                 </button>
+                                                <?php if (($fn['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="finish_match" value="1" class="btn btn-outline-warning btn-sm px-2 py-1" title="Selesaikan pertandingan" aria-label="Selesaikan pertandingan" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                        <i class="fas fa-flag-checkered"></i>
+                                                    </button>
+                                                <?php endif; ?>
+                                                <?php if (($fn['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="set_live" value="1" class="btn <?= (($fn['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm px-2 py-1" title="Tandai Sedang Berlangsung">
+                                                        <i class="fas fa-play"></i>
+                                                    </button>
+                                                <?php endif; ?>
                                                 <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm px-2 py-1" title="Simpan waktu">
                                                     <i class="fas fa-clock"></i>
                                                 </button>

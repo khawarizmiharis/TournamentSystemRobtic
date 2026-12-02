@@ -58,6 +58,20 @@ CREATE TABLE `categories` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Status draf dan konfirmasi bagan per kategori dan fase
+--
+
+CREATE TABLE `bracket_category_state` (
+  `category_id` int(11) NOT NULL,
+  `phase` varchar(20) NOT NULL,
+  `participant_hash` char(64) NOT NULL,
+  `confirmed_hash` char(64) DEFAULT NULL,
+  `confirmed_at` datetime DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`category_id`, `phase`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
 -- Dumping data untuk tabel `categories`
 --
 

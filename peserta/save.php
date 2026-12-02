@@ -38,6 +38,8 @@ require_once __DIR__ . '/../config/database.php';
 */
 
 require_once __DIR__ . '/../helpers/report_helper.php';
+require_once __DIR__ . '/../includes/session_scheduler.php';
+require_once __DIR__ . '/../bracket/helper.php';
 
 
 /*
@@ -124,6 +126,7 @@ if (!$config) {
 $table = $config['table'];
 
 $kategoriNama = $config['nama'];
+$bracketConfig = getKategoriConfig($slug, $conn);
 
 
 /*
@@ -251,6 +254,9 @@ $conn->begin_transaction();
 
 try {
 
+    if ($bracketConfig) {
+        assertBracketCanBeRegenerated($conn, $bracketConfig);
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -357,6 +363,15 @@ try {
     */
 
     $stmt->close();
+
+    // Jika sesi tidak dipilih manual, sistem otomatis membuat/membagi sesi dan jadwal waktu
+    if ($sesi === '') {
+        assignAutoSessionForParticipant($conn, $table, (int) $pesertaId, $slug);
+    }
+
+    if ($bracketConfig) {
+        generateAutomaticCategoryBracket($conn, $bracketConfig);
+    }
 
 
     /*

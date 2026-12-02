@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
+require_once __DIR__ . '/helper.php';
 
 // Pastikan request menggunakan method POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -20,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $matchId    = isset($_POST['id']) ? (int)$_POST['id'] : 0;
 $score1     = isset($_POST['score1']) ? (int)$_POST['score1'] : 0;
 $score2     = isset($_POST['score2']) ? (int)$_POST['score2'] : 0;
+$finishMatch = !empty($_POST['finish_match']);
 $waktuMulai = trim($_POST['waktu_mulai'] ?? '');
 $returnPage = basename($_POST['return_page'] ?? 'sumo1kg_group.php');
 if ($returnPage !== 'sumo1kg_group.php') {
@@ -57,9 +59,32 @@ $kategori = $currentMatch['kategori'];
 $team1_id = $currentMatch['team1_id'];
 $team2_id = $currentMatch['team2_id'];
 
+if (empty($_POST['save_schedule'])) {
+    $bracketConfig = getKategoriConfig($kategori, $conn);
+    if ($bracketConfig) {
+        $phaseState = getBracketPhaseState($conn, $bracketConfig, 'knockout');
+        if ($phaseState['has_state'] && !$phaseState['confirmed']) {
+            header("Location: " . $returnPage . "?status=bracket_unconfirmed#phase2");
+            exit;
+        }
+    }
+}
+
 if (!empty($_POST['save_schedule'])) {
     saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
     header("Location: " . $returnPage . "?status=schedule_updated");
+    exit;
+}
+
+if (!empty($_POST['set_live'])) {
+    $stmtLive = $conn->prepare("UPDATE knockout_matches SET status = 'Berlangsung', updated_at = NOW() WHERE id = ?");
+    $stmtLive->bind_param('i', $matchId);
+    $stmtLive->execute();
+    $stmtLive->close();
+    if ($waktuMulai !== '') {
+        saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
+    }
+    header("Location: " . $returnPage . "?status=live_updated");
     exit;
 }
 
@@ -68,36 +93,66 @@ $check = $conn->query("SHOW COLUMNS FROM knockout_matches LIKE 'babak'");
 $stageCol = ($check && $check->num_rows > 0) ? 'babak' : 'stage';
 $currentStage = $currentMatch[$stageCol] ?? '';
 
+if ($finishMatch && $score1 === $score2) {
+    header("Location: " . $returnPage . "?status=draw#phase2");
+    exit;
+}
+
 /*
 |--------------------------------------------------------------------------
 | 2. TENTUKAN PEMENANG & TIM YANG KALAH
 |--------------------------------------------------------------------------
 */
-$winner_id = null;
-$loser_id  = null;
+$winnerId = null;
+$loserId  = null;
 
-if ($score1 > $score2) {
-    $winner_id = $team1_id;
-    $loser_id  = $team2_id;
-} elseif ($score2 > $score1) {
-    $winner_id = $team2_id;
-    $loser_id  = $team1_id;
+if ($finishMatch && $score1 > $score2) {
+    $winnerId = $team1_id;
+    $loserId  = $team2_id;
+} elseif ($finishMatch && $score2 > $score1) {
+    $winnerId = $team2_id;
+    $loserId  = $team1_id;
 }
 
-// Update skor dan pemenang pada match yang sedang diisi
-$updateSql = "UPDATE knockout_matches SET score1 = ?, score2 = ?, winner_id = ?, status = 'Selesai', updated_at = NOW() WHERE id = ?";
+$oldWinnerId = !empty($currentMatch['winner_id']) ? (int) $currentMatch['winner_id'] : null;
+$status = $finishMatch ? 'Selesai' : 'Berlangsung';
+$updateSql = "UPDATE knockout_matches SET score1 = ?, score2 = ?, winner_id = ?, status = ?, updated_at = NOW() WHERE id = ?";
 $stmtUp = $conn->prepare($updateSql);
-$stmtUp->bind_param('iiii', $score1, $score2, $winner_id, $matchId);
+$stmtUp->bind_param('iiisi', $score1, $score2, $winnerId, $status, $matchId);
 $stmtUp->execute();
 $stmtUp->close();
 saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
+
+if (
+    ($finishMatch && $oldWinnerId !== null && $oldWinnerId !== $winnerId)
+    || (!$finishMatch && $oldWinnerId !== null)
+) {
+    clearKnockoutSuccessors($conn, $kategori, $matchId);
+
+    if ($currentStage === 'Semifinal') {
+        $stmtThird = $conn->prepare("SELECT id FROM knockout_matches WHERE kategori = ? AND {$stageCol} = 'Juara 3' LIMIT 1");
+        if (!$stmtThird) {
+            throw new RuntimeException('Gagal mencari pertandingan juara 3: ' . $conn->error);
+        }
+        $stmtThird->bind_param('s', $kategori);
+        if (!$stmtThird->execute()) {
+            throw new RuntimeException('Gagal mencari pertandingan juara 3: ' . $stmtThird->error);
+        }
+        $thirdMatch = $stmtThird->get_result()->fetch_assoc();
+        $stmtThird->close();
+        if ($thirdMatch) {
+            $thirdSlot = ((int) ($currentMatch['match_no'] ?? 0) % 2 === 1) ? 'team1_id' : 'team2_id';
+            clearKnockoutMatchSlot($conn, $kategori, (int) $thirdMatch['id'], $thirdSlot);
+        }
+    }
+}
 
 /*
 |--------------------------------------------------------------------------
 | 3. OTOMATISASI PENERUSAN TIM (OTOMATIS MASUK SF -> FINAL / JUARA 3)
 |--------------------------------------------------------------------------
 */
-if ($currentStage === 'Semifinal' && !empty($winner_id)) {
+if ($finishMatch && $currentStage === 'Semifinal' && !empty($winnerId)) {
     
     // Ambil semua match Semifinal untuk kategori ini
     $sfSql = "SELECT * FROM knockout_matches WHERE kategori = ? AND {$stageCol} = 'Semifinal' ORDER BY id ASC";
@@ -112,17 +167,21 @@ if ($currentStage === 'Semifinal' && !empty($winner_id)) {
     }
     $stmtSf->close();
 
-    // Pastikan minimal ada 2 Match Semifinal
-    if (count($sfMatches) >= 2) {
+    // Penerusan hanya dilakukan setelah kedua semifinal benar-benar selesai.
+    if (
+        count($sfMatches) >= 2
+        && ($sfMatches[0]['status'] ?? '') === 'Selesai'
+        && ($sfMatches[1]['status'] ?? '') === 'Selesai'
+        && !empty($sfMatches[0]['winner_id'])
+        && !empty($sfMatches[1]['winner_id'])
+    ) {
         $sf1 = $sfMatches[0];
         $sf2 = $sfMatches[1];
 
-        // Tentukan Pemenang & Pecundang dari SF1 dan SF2
-        $winnerSF1 = ($sf1['score1'] > $sf1['score2']) ? $sf1['team1_id'] : (($sf1['score2'] > $sf1['score1']) ? $sf1['team2_id'] : $sf1['winner_id']);
-        $loserSF1  = ($sf1['score1'] > $sf1['score2']) ? $sf1['team2_id'] : (($sf1['score2'] > $sf1['score1']) ? $sf1['team1_id'] : null);
-
-        $winnerSF2 = ($sf2['score1'] > $sf2['score2']) ? $sf2['team1_id'] : (($sf2['score2'] > $sf2['score1']) ? $sf2['team2_id'] : $sf2['winner_id']);
-        $loserSF2  = ($sf2['score1'] > $sf2['score2']) ? $sf2['team2_id'] : (($sf2['score2'] > $sf2['score1']) ? $sf2['team1_id'] : null);
+        $winnerSF1 = (int) $sf1['winner_id'];
+        $loserSF1 = $winnerSF1 === (int) $sf1['team1_id'] ? $sf1['team2_id'] : $sf1['team1_id'];
+        $winnerSF2 = (int) $sf2['winner_id'];
+        $loserSF2 = $winnerSF2 === (int) $sf2['team1_id'] ? $sf2['team2_id'] : $sf2['team1_id'];
 
         // Update / Set Tim di Match PEREBUTAN JUARA 3 (Bronze Match)
         $upJ3 = $conn->prepare("UPDATE knockout_matches SET team1_id = ?, team2_id = ? WHERE kategori = ? AND {$stageCol} = 'Juara 3'");
@@ -147,5 +206,5 @@ if ($currentStage === 'Semifinal' && !empty($winner_id)) {
 | REDIRECT KEMBALI KE HALAMAN BRACKET
 |--------------------------------------------------------------------------
 */
-header("Location: " . $returnPage . "?status=updated#phase2");
+header("Location: " . $returnPage . "?status=" . ($finishMatch ? 'match_finished' : 'score_saved') . "#phase2");
 exit;

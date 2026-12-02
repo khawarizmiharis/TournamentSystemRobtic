@@ -20,6 +20,12 @@ $isLombaPage = in_array($currentFolder, ["sesi", "bracket"], true);
         <a class="<?= $currentFolder === "peserta" ? "active" : "" ?>" href="../peserta/index.php">
             <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
         </a>
+        <a class="<?= $currentFolder === "admin" && $currentPage === "articles.php" ? "active" : "" ?>" href="../admin/articles.php">
+            <i class="fa-solid fa-newspaper" aria-hidden="true"></i>Kelola Artikel
+        </a>
+        <a class="<?= $currentFolder === "admin" && $currentPage === "categories.php" ? "active" : "" ?>" href="../admin/categories.php">
+            <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
+        </a>
 
         <details class="app-sidebar-group" <?= $isLombaPage ? "open" : "" ?>>
             <summary>

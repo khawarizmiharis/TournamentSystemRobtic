@@ -20,6 +20,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/../includes/participant_actions.php';
+require_once __DIR__ . '/helper.php';
 
 /*
 |--------------------------------------------------------------------------
@@ -27,8 +28,9 @@ require_once __DIR__ . '/../includes/participant_actions.php';
 |--------------------------------------------------------------------------
 */
 
-$kategori = 'Sumo Basic';
-$title = 'Sumo Basic - Group Stage';
+$catMeta = getBracketCategoryByTable($conn, 'sumo_basic', ['nama' => 'Sumo Basic', 'bracket_key' => 'Sumo Basic']);
+$kategori = $catMeta['bracket_key'];
+$title = $catMeta['nama'] . ' - Group Stage';
 
 /*
 |--------------------------------------------------------------------------
@@ -79,10 +81,57 @@ while ($r = $res->fetch_assoc()) {
 $stmt->close();
 ?>
 
-<?php if (($_GET['status'] ?? '') === 'schedule_updated'): ?>
+<?php if (($_GET['status'] ?? '') === 'score_saved'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-success alert-dismissible fade show">
+            <i class="fas fa-save me-1"></i>
+            Skor berhasil disimpan. Pertandingan tetap berstatus Berlangsung.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'match_finished'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-success alert-dismissible fade show">
+            <i class="fas fa-check-circle me-1"></i>
+            Pertandingan selesai dan hasil akhir berhasil disimpan.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'updated'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-success alert-dismissible fade show">
+            <i class="fas fa-check-circle me-1"></i>
+            Skor pertandingan berhasil disimpan dan tampil di Live Score!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'draw'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-warning alert-dismissible fade show">
+            <i class="fas fa-exclamation-triangle me-1"></i>
+            Pertandingan Sumo tidak boleh seri. Silakan masukkan skor yang berbeda untuk menentukan pemenang.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'schedule_updated'): ?>
     <div class="container-fluid px-3 px-md-4 pt-3">
         <div class="alert alert-success alert-dismissible fade show">
             Waktu mulai pertandingan berhasil disimpan.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'live_updated'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-warning alert-dismissible fade show">
+            <i class="fas fa-broadcast-tower me-1"></i>
+            Status pertandingan berhasil diubah menjadi <strong>Sedang Berlangsung</strong> dan tampil di Live Score!
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    </div>
+<?php elseif (($_GET['status'] ?? '') === 'bracket_unconfirmed'): ?>
+    <div class="container-fluid px-3 px-md-4 pt-3">
+        <div class="alert alert-warning alert-dismissible fade show">
+            Konfirmasi bagan pada halaman Manajemen Bagan sebelum pertandingan dimulai.
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     </div>
@@ -315,15 +364,8 @@ $stmt->close();
     <!-- ================= GROUP STAGE (A, B, C, D, DST) ================= -->
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <h4 class="fw-bold text-success m-0 fs-5"><i class="fas fa-users me-2"></i> Daftar Grup & Pertandingan</h4>
-        <div>
-            <a 
-                href="generate_group.php?kategori=<?= urlencode($kategori) ?>" 
-                class="btn btn-greentech-warning px-3 py-2 text-nowrap"
-                style="font-size: 13px;"
-                onclick="return confirm('Generate ulang grup akan mereset seluruh jadwal dan poin pertandingan. Lanjutkan?');"
-            >
-                <i class="fas fa-random me-1"></i> Generate Ulang Group
-            </a>
+        <div class="text-success small fw-semibold">
+            <i class="fas fa-wand-magic-sparkles me-1"></i> Bagan grup diperbarui otomatis saat peserta ditambahkan.
         </div>
     </div>
 
@@ -395,7 +437,7 @@ $stmt->close();
                                             $score1 = (int) $m['score1'];
                                             $score2 = (int) $m['score2'];
 
-                                            if ($m['status'] === 'Selesai' || $score1 > 0 || $score2 > 0) {
+                                            if (($m['status'] ?? '') === 'Selesai') {
                                                 if ($score1 > $score2) {
                                                     $winnerName = $m['team1'] ?? 'Peserta 1';
                                                 } elseif ($score2 > $score1) {
@@ -403,15 +445,9 @@ $stmt->close();
                                                 } else {
                                                     $winnerName = 'Seri';
                                                 }
-                                                ?>
-                                                <span class="badge bg-success text-white fw-bold px-2 py-1 text-truncate" style="max-width: 120px; font-size: 11px;">
-                                                    <i class="fas fa-trophy text-warning me-1"></i> <?= htmlspecialchars($winnerName, ENT_QUOTES, 'UTF-8') ?>
-                                                </span>
-                                                <?php
+                                                echo renderMatchStatusBadge('Selesai', $winnerName);
                                             } else {
-                                                ?>
-                                                <span class="badge bg-secondary bg-opacity-20 text-secondary border border-secondary px-2 py-1" style="font-size: 11px;">Belum</span>
-                                                <?php
+                                                echo renderMatchStatusBadge((string) ($m['status'] ?? 'Belum'));
                                             }
                                         ?>
                                     </td>
@@ -428,9 +464,19 @@ $stmt->close();
                                             <span class="text-secondary small fw-bold">VS</span>
                                             <input type="number" name="score2" class="form-control form-control-sm form-control-dark" value="<?= (int)$m['score2'] ?>" min="0" required>
                                             
-                                            <button type="submit" class="btn btn-simpan-cyber btn-sm d-flex align-items-center gap-1">
+                                            <button type="submit" class="btn btn-simpan-cyber btn-sm d-flex align-items-center gap-1" title="Simpan skor">
                                                 <i class="fas fa-save"></i> <span class="d-none d-sm-inline">Simpan</span>
                                             </button>
+                                            <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm" title="Selesaikan pertandingan" aria-label="Selesaikan pertandingan" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                    <i class="fas fa-flag-checkered"></i>
+                                                </button>
+                                            <?php endif; ?>
+                                            <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                <button type="submit" name="set_live" value="1" class="btn <?= (($m['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm" title="Tandai Sedang Berlangsung">
+                                                    <i class="fas fa-play"></i>
+                                                </button>
+                                            <?php endif; ?>
                                             <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm" title="Simpan waktu">
                                                 <i class="fas fa-clock"></i>
                                             </button>
@@ -449,12 +495,12 @@ $stmt->close();
                         sb.id,
                         sb.nama_peserta,
                         sb.sekolah,
-                        SUM(CASE WHEN gm.winner_id = sb.id THEN 3 ELSE 0 END) AS poin,
-                        SUM(CASE WHEN gm.team1_id = sb.id OR gm.team2_id = sb.id THEN 1 ELSE 0 END) AS main,
-                        SUM(CASE WHEN gm.winner_id = sb.id THEN 1 ELSE 0 END) AS menang,
+                        SUM(CASE WHEN gm.status = 'Selesai' AND gm.winner_id = sb.id THEN 3 ELSE 0 END) AS poin,
+                        SUM(CASE WHEN gm.status = 'Selesai' AND (gm.team1_id = sb.id OR gm.team2_id = sb.id) THEN 1 ELSE 0 END) AS main,
+                        SUM(CASE WHEN gm.status = 'Selesai' AND gm.winner_id = sb.id THEN 1 ELSE 0 END) AS menang,
                         SUM(CASE WHEN (gm.team1_id = sb.id OR gm.team2_id = sb.id) AND gm.status = 'Selesai' AND (gm.winner_id IS NULL OR gm.winner_id <> sb.id) THEN 1 ELSE 0 END) AS kalah,
-                        SUM(CASE WHEN gm.team1_id = sb.id THEN gm.score1 WHEN gm.team2_id = sb.id THEN gm.score2 ELSE 0 END) AS score_masuk,
-                        SUM(CASE WHEN gm.team1_id = sb.id THEN gm.score2 WHEN gm.team2_id = sb.id THEN gm.score1 ELSE 0 END) AS score_kemasukan
+                        SUM(CASE WHEN gm.status = 'Selesai' AND gm.team1_id = sb.id THEN gm.score1 WHEN gm.status = 'Selesai' AND gm.team2_id = sb.id THEN gm.score2 ELSE 0 END) AS score_masuk,
+                        SUM(CASE WHEN gm.status = 'Selesai' AND gm.team1_id = sb.id THEN gm.score2 WHEN gm.status = 'Selesai' AND gm.team2_id = sb.id THEN gm.score1 ELSE 0 END) AS score_kemasukan
                     FROM sumo_basic sb
                     LEFT JOIN group_matches gm 
                         ON (gm.team1_id = sb.id OR gm.team2_id = sb.id)
@@ -465,7 +511,7 @@ $stmt->close();
                     ORDER BY 
                         poin DESC, 
                         menang DESC, 
-                        (SUM(CASE WHEN gm.team1_id = sb.id THEN gm.score1 WHEN gm.team2_id = sb.id THEN gm.score2 ELSE 0 END) - SUM(CASE WHEN gm.team1_id = sb.id THEN gm.score2 WHEN gm.team2_id = sb.id THEN gm.score1 ELSE 0 END)) DESC, 
+                        (score_masuk - score_kemasukan) DESC,
                         sb.nama_peserta ASC
                 ");
 

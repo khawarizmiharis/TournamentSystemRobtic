@@ -29,4 +29,4 @@ Login:
 ## Catatan
 Versi ini adalah MVP sederhana. Sesi sudah dapat dibuat, sementara assignment sesi per pertandingan dapat dikembangkan pada tahap berikutnya bersama kategori, multi-turnamen, cetak A4/A3, PDF/Excel/PNG, upload logo, dan bracket visual lanjutan.
 
-Untuk database yang sudah digunakan, jalankan sekali `database/migrations/20261116_add_match_schedule_times.sql` agar waktu mulai pertandingan dapat disimpan.
+Untuk database yang sudah digunakan, jalankan migrasi yang tersedia di `database/migrations/` sesuai urutan tanggal. Migrasi `20261202_auto_bracket_generation.sql` menyiapkan status draf dan konfirmasi bagan otomatis per kategori dan fase.
