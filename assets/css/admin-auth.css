@@ -96,23 +96,14 @@ body.auth-page {
     z-index: 1;
 }
 
-.auth-logo {
-    width: 62px;
-    height: 62px;
+.auth-wordmark {
+    display: inline-block;
     margin-bottom: 42px;
-    padding: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(243, 213, 138, .48);
-    border-radius: 16px;
-    background: rgba(255, 255, 255, .10);
-}
-
-.auth-logo img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+    color: #fff;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    text-decoration: none;
 }
 
 .banner-badge {
@@ -491,16 +482,6 @@ body.auth-page {
     color: var(--auth-navy);
     font-size: 17px;
     font-weight: 800;
-}
-
-.auth-mobile-brand img {
-    width: 42px;
-    height: 42px;
-    object-fit: contain;
-}
-
-.auth-mobile-brand strong {
-    color: var(--auth-blue);
 }
 
 [hidden] {

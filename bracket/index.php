@@ -783,7 +783,7 @@ body {
             <div>
                 <div class="bracket-kicker">
                     <i class="fa-solid fa-sitemap"></i>
-                    SRC 2026 &middot; SISTEM BAGAN
+                    ROBOTIC COMPETITION &middot; SISTEM BAGAN
                 </div>
                 <h2>
                     Dashboard <span>Bracket</span>

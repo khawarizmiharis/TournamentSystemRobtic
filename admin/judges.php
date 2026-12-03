@@ -132,7 +132,7 @@ $result = $conn->query("
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Manajemen Juri - SRC 2026</title>
+    <title>Manajemen Juri - Robotic Competition</title>
 
     <link
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
@@ -444,8 +444,7 @@ $result = $conn->query("
 <div class="sidebar">
 
     <h4>
-        <i class="fa-solid fa-robot me-2"></i>
-        SRC 2026
+        Robotic Competition
     </h4>
 
     <a href="dashboard.php">
@@ -456,11 +455,6 @@ $result = $conn->query("
     <a href="judges.php" class="active">
         <i class="fa-solid fa-users me-2"></i>
         Manajemen Juri
-    </a>
-
-    <a href="articles.php">
-        <i class="fa-solid fa-newspaper me-2"></i>
-        Kelola Artikel
     </a>
 
     <a href="categories.php">
@@ -484,7 +478,7 @@ $result = $conn->query("
         <div>
             <h2 class="page-title">Manajemen Juri</h2>
             <p class="text-muted">
-                Kelola akun juri kompetisi SRC 2026.
+                Kelola akun juri kompetisi Robotic Competition.
             </p>
         </div>
 

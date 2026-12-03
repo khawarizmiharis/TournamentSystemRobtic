@@ -383,17 +383,6 @@ body {
     z-index: 2;
 }
 
-.dashboard-hero-logo {
-    width: 82px;
-    height: 82px;
-    padding: 10px;
-    object-fit: contain;
-    border: 1px solid rgba(255,255,255,.18);
-    border-radius: 20px;
-    background: rgba(255,255,255,.10);
-    box-shadow: 0 10px 24px rgba(0,0,0,.15);
-}
-
 .dashboard-eyebrow {
     display: inline-flex;
     align-items: center;
@@ -635,12 +624,6 @@ body {
         padding: 22px 18px;
     }
 
-    .dashboard-hero-logo {
-        width: 64px;
-        height: 64px;
-        border-radius: 16px;
-    }
-
     .dashboard-date-card {
         font-size: 12px;
     }
@@ -670,8 +653,7 @@ body {
 
 <aside class="admin-sidebar" aria-label="Navigasi admin">
     <h2 class="admin-sidebar-title">
-        <i class="fa-solid fa-robot" aria-hidden="true"></i>
-        SRC 2026
+        Robotic Competition
     </h2>
     <nav class="admin-sidebar-nav">
         <a href="dashboard.php" class="active" aria-current="page">
@@ -682,9 +664,6 @@ body {
         </a>
         <a href="../peserta/index.php">
             <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
-        </a>
-        <a href="articles.php">
-            <i class="fa-solid fa-newspaper" aria-hidden="true"></i>Kelola Artikel
         </a>
         <a href="categories.php">
             <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
@@ -721,9 +700,6 @@ body {
 
     <section class="dashboard-header" aria-labelledby="dashboard-heading">
         <div class="row align-items-center g-4 dashboard-hero-content">
-            <div class="col-auto d-none d-sm-block">
-                <img src="../assets/img/logo.png" alt="Logo SRC 2026" class="dashboard-hero-logo">
-            </div>
             <div class="col">
                 <div class="dashboard-eyebrow">
                     <i class="fa-solid fa-trophy" aria-hidden="true"></i>

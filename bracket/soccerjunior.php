@@ -654,7 +654,7 @@ function roundName($round, $totalRounds) {
                         </div>
                     <?php endif; ?>
                     <div class="mt-3 text-success font-monospace fw-bold small">
-                        Robot Soccer Junior • SRC 2026
+                        Robot Soccer Junior • Robotic Competition
                     </div>
                 </div>
             </div>

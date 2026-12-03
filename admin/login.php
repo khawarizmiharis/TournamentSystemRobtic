@@ -89,7 +89,7 @@ $showLoginForm = in_array($selectedRole, ["admin", "juri"], true) && $error !== 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#061a33">
-    <title>Login | SRC 2026</title>
+    <title>Login | Robotic Competition</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
     <link href="../assets/css/admin-auth.css" rel="stylesheet">
@@ -102,10 +102,10 @@ $showLoginForm = in_array($selectedRole, ["admin", "juri"], true) && $error !== 
                     <div class="login-banner auth-intro">
                         <div class="login-banner-overlay"></div>
                         <div class="banner-content auth-intro-top">
-                            <a class="auth-logo" href="../index.php" aria-label="SRC 2026">
-                                <img src="../assets/img/logo.png" alt="Logo SRC 2026">
+                            <a class="auth-wordmark" href="../index.php" aria-label="Robotic Competition">
+                                <span>Robotic Competition</span>
                             </a>
-                            <span class="banner-badge">SUKABUMI ROBOTIC COMPETITION</span>
+                            <span class="banner-badge">ROBOTIC COMPETITION</span>
                             <h1 class="auth-display-title">Satu sistem.<br>Semua kompetisi.</h1>
                             <p class="auth-intro-copy">
                                 Kelola turnamen robotika, jadwal pertandingan, dan penilaian dengan lebih mudah.
@@ -116,7 +116,7 @@ $showLoginForm = in_array($selectedRole, ["admin", "juri"], true) && $error !== 
                                 <span class="auth-feature-icon"><i class="fa-solid fa-microchip"></i></span>
                                 <div>
                                     <strong>GreenTech &amp; AI Innovation</strong>
-                                    <span>Portal resmi panitia dan juri SRC 2026</span>
+                                    <span>Portal resmi panitia dan juri</span>
                                 </div>
                             </div>
                             <span class="auth-edition">EDISI 2026 <i class="fa-solid fa-arrow-right-long ms-2"></i></span>
@@ -127,8 +127,7 @@ $showLoginForm = in_array($selectedRole, ["admin", "juri"], true) && $error !== 
                 <div class="col-lg-7">
                     <div class="login-form-side auth-form-side">
                         <div class="auth-mobile-brand d-lg-none">
-                            <img src="../assets/img/logo.png" alt="Logo SRC 2026">
-                            <span>SRC <strong>2026</strong></span>
+                            <span>Robotic Competition</span>
                         </div>
 
                         <div class="auth-heading">
@@ -213,7 +212,7 @@ $showLoginForm = in_array($selectedRole, ["admin", "juri"], true) && $error !== 
                         </div>
 
                         <footer class="auth-footer">
-                            &copy; 2026 SRC &middot; Sukabumi Robotic Competition
+                            &copy; 2026 Robotic Competition
                         </footer>
                     </div>
                 </div>

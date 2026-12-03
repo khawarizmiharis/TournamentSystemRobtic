@@ -7,7 +7,7 @@
  * ==========================================================
  *
  * Digunakan untuk:
- * - Mapping 12 kategori
+ * - Pemetaan kategori yang terdaftar
  * - Mengambil semua peserta
  * - Mengambil peserta per kategori
  * - Import batch peserta
@@ -23,18 +23,19 @@
 */
 
 require_once __DIR__ . '/../library/config.php';
+require_once __DIR__ . '/../bracket/helper.php';
 
 
 /*
 |--------------------------------------------------------------------------
-| MAPPING 12 KATEGORI
+| PETA TABEL UNTUK KATEGORI LEGACY
 |--------------------------------------------------------------------------
 |
 | SLUG => TABLE DATABASE + NAMA KATEGORI
 |
 */
 
-$kategoriMap = [
+$legacyKategoriMap = [
 
     'fastbuilding-sd' => [
 
@@ -144,6 +145,38 @@ $kategoriMap = [
     ]
 
 ];
+
+$kategoriMap = [];
+$categoryResult = $conn->query("
+    SELECT nama, slug, participant_table
+    FROM categories
+    ORDER BY id ASC
+");
+
+if (!$categoryResult) {
+    die('Gagal memuat kategori terdaftar: ' . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+}
+
+while ($category = $categoryResult->fetch_assoc()) {
+    $slug = trim((string) ($category['slug'] ?? ''));
+    $nama = trim((string) ($category['nama'] ?? ''));
+    if ($slug === '' || $nama === '') {
+        continue;
+    }
+
+    $legacy = $legacyKategoriMap[$slug] ?? null;
+    $table = $legacy['table'] ?? trim((string) ($category['participant_table'] ?? ''));
+    if ($table === '') {
+        $table = sanitizeParticipantTableName($slug);
+    }
+
+    if (preg_match('/^[A-Za-z0-9_]+$/', $table) && isBaseTableExists($conn, $table)) {
+        $kategoriMap[$slug] = [
+            'table' => $table,
+            'nama' => $nama,
+        ];
+    }
+}
 
 
 /*
@@ -342,7 +375,7 @@ function getAllPesertaData()
 
     /*
     |--------------------------------------------------------------------------
-    | LOOP 12 KATEGORI
+    | LOOP KATEGORI TERDAFTAR
     |--------------------------------------------------------------------------
     */
 

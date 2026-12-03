@@ -35,21 +35,37 @@ function isBaseTableExists(mysqli $conn, string $table): bool
     if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
         return false;
     }
-    $res = $conn->query("SHOW FULL TABLES LIKE '" . $conn->real_escape_string($table) . "'");
-    if (!$res || $res->num_rows === 0) {
+    $stmt = $conn->prepare("
+        SELECT 1
+        FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = ?
+          AND TABLE_TYPE = 'BASE TABLE'
+        LIMIT 1
+    ");
+    if (!$stmt) {
         return false;
     }
-    $row = $res->fetch_row();
-    return isset($row[1]) && strtoupper((string) $row[1]) === 'BASE TABLE';
+
+    $stmt->bind_param('s', $table);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return false;
+    }
+
+    $stmt->store_result();
+    $exists = $stmt->num_rows > 0;
+    $stmt->close();
+    return $exists;
 }
 
-function ensureBracketParticipantTable(mysqli $conn, string $table, string $defaultCategoryName): void
+function ensureBracketParticipantTable(mysqli $conn, string $table, string $defaultCategoryName): bool
 {
     if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
-        return;
+        return false;
     }
     if (isBaseTableExists($conn, $table)) {
-        return;
+        return true;
     }
     $escapedDefault = $conn->real_escape_string($defaultCategoryName);
     $sql = "
@@ -68,7 +84,7 @@ function ensureBracketParticipantTable(mysqli $conn, string $table, string $defa
             PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ";
-    $conn->query($sql);
+    return $conn->query($sql) && isBaseTableExists($conn, $table);
 }
 
 function syncBracketCategoryReferences(mysqli $conn, string $oldKey, string $newKey, string $participantTable = ''): void

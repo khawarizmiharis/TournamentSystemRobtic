@@ -316,8 +316,8 @@ sort($distinctCategories);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#071a33">
-    <meta name="description" content="Informasi Sukabumi Robotic Competition 2026 dan skor pertandingan terbaru.">
-    <title>SRC 2026 | Sukabumi Robotic Competition</title>
+    <meta name="description" content="Informasi Robotic Competition dan skor pertandingan terbaru.">
+    <title>Robotic Competition</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
     <style>
@@ -358,16 +358,6 @@ sort($distinctCategories);
             text-decoration: none;
             font-weight: 800;
             letter-spacing: .04em;
-        }
-
-        .brand-lockup img {
-            width: 40px;
-            height: 40px;
-            object-fit: contain;
-        }
-
-        .brand-lockup strong {
-            color: var(--gold-light);
         }
 
         .login-link {
@@ -996,123 +986,6 @@ sort($distinctCategories);
             color: #fff !important;
         }
 
-        /* ARTICLE SECTION */
-        .article-section {
-            background: #f8fafc;
-            border-top: 1px solid var(--line);
-            border-bottom: 1px solid var(--line);
-        }
-
-        .article-card {
-            background: #fff;
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            overflow: hidden;
-            box-shadow: 0 4px 18px rgba(7,26,51,.04);
-            transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
-        }
-
-        .article-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 14px 30px rgba(7,26,51,.10);
-            border-color: rgba(22,119,200,.35);
-        }
-
-        .article-card-thumb-wrap {
-            position: relative;
-            width: 100%;
-            height: 190px;
-            overflow: hidden;
-            background: #eef2f6;
-        }
-
-        .article-card-thumb {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            transition: transform .35s ease;
-        }
-
-        .article-card:hover .article-card-thumb {
-            transform: scale(1.05);
-        }
-
-        .article-card-placeholder {
-            width: 100%;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: linear-gradient(135deg, rgba(7,26,51,.88), rgba(11,79,138,.92));
-            color: var(--gold-light);
-            font-size: 42px;
-        }
-
-        .article-card-badge {
-            position: absolute;
-            top: 12px;
-            left: 12px;
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 11px;
-            font-weight: 750;
-            background: rgba(7,26,51,.85);
-            color: #fff;
-            backdrop-filter: blur(6px);
-            border: 1px solid rgba(255,255,255,.2);
-        }
-
-        .article-card-meta {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            font-size: 11px;
-            color: var(--muted);
-        }
-
-        .article-card-title {
-            font-size: 16px;
-            font-weight: 800;
-            line-height: 1.4;
-            margin-bottom: 10px;
-        }
-
-        .article-card-title a {
-            color: var(--navy);
-            transition: color .2s ease;
-        }
-
-        .article-card-title a:hover {
-            color: var(--blue);
-        }
-
-        .article-card-excerpt {
-            font-size: 13px;
-            color: var(--muted);
-            line-height: 1.6;
-            margin-bottom: 14px;
-            display: -webkit-box;
-            -webkit-line-clamp: 3;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-
-        .btn-read-more {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 12px;
-            font-weight: 750;
-            color: var(--blue);
-            text-decoration: none;
-            transition: gap .2s ease, color .2s ease;
-        }
-
-        .btn-read-more:hover {
-            gap: 10px;
-            color: var(--navy);
-        }
-
         .public-footer {
             padding: 22px 0;
             color: rgba(255,255,255,.65);
@@ -1199,9 +1072,8 @@ sort($distinctCategories);
 <body>
     <header class="public-header">
         <div class="container d-flex align-items-center justify-content-between py-3">
-            <a class="brand-lockup" href="index.php" aria-label="SRC 2026 Beranda">
-                <img src="assets/img/logo.png" alt="">
-                <span>SRC <strong>2026</strong></span>
+            <a class="brand-lockup" href="index.php" aria-label="Robotic Competition Beranda">
+                <span>Robotic Competition</span>
             </a>
             <div class="d-flex align-items-center gap-3">
                 <a class="login-link" href="admin/login.php">
@@ -1214,10 +1086,10 @@ sort($distinctCategories);
     <main>
         <section class="hero">
             <div class="container hero-content">
-                <span class="eyebrow"><i class="fa-solid fa-microchip" aria-hidden="true"></i>Sukabumi Robotic Competition</span>
+                <span class="eyebrow"><i class="fa-solid fa-microchip" aria-hidden="true"></i>Robotic Competition</span>
                 <h1>Ruang bagi ide,<br><span>robot, dan inovasi.</span></h1>
                 <p class="hero-copy">
-                    Ikuti informasi kompetisi robotika SRC 2026 dan pantau perkembangan skor pertandingan dari satu halaman.
+                    Ikuti informasi kompetisi robotika dan pantau perkembangan skor pertandingan dari satu halaman.
                     Mengusung semangat GreenTech &amp; AI Innovation.
                 </p>
                 <div class="hero-actions">
@@ -1309,7 +1181,7 @@ sort($distinctCategories);
         <section class="page-section" id="kategori">
             <div class="container">
                 <div class="section-heading">
-                    <span class="section-kicker">SRC 2026</span>
+                    <span class="section-kicker">Robotic Competition</span>
                     <h2>Kategori Perlombaan</h2>
                     <p>Kompetisi mencakup berbagai bidang robotika, inovasi, dan pemrograman.</p>
                 </div>
@@ -1341,7 +1213,7 @@ sort($distinctCategories);
 
     <footer class="public-footer">
         <div class="container d-flex flex-column flex-sm-row justify-content-between gap-2">
-            <span>Sukabumi Robotic Competition 2026 · GreenTech &amp; AI Innovation</span>
+            <span>Robotic Competition · GreenTech &amp; AI Innovation</span>
             <a class="text-white-50 text-decoration-none" href="admin/login.php">Akses Admin &amp; Juri</a>
         </div>
     </footer>

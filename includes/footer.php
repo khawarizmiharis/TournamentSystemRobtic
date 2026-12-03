@@ -7,7 +7,7 @@
         <div class="src-footer-line"></div>
 
         <div class="src-footer-copy">
-            © 2026 Sukabumi Robotic Competition · All Rights Reserved
+            © 2026 Robotic Competition · All Rights Reserved
         </div>
     </div>
 </footer>

@@ -613,7 +613,7 @@ function seniorRoundTitle($round, $totalRounds) {
                         </div>
                     <?php endif; ?>
                     <div class="mt-3 text-success font-monospace fw-bold small">
-                        Robot Soccer Open Senior • SRC 2026
+                        Robot Soccer Open Senior • Robotic Competition
                     </div>
                 </div>
             </div>

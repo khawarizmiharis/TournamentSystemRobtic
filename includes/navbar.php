@@ -6,8 +6,7 @@ $isLombaPage = in_array($currentFolder, ["sesi", "bracket"], true);
 
 <aside class="app-sidebar" aria-label="Navigasi utama">
     <a class="app-sidebar-brand" href="../admin/dashboard.php">
-        <img src="../assets/img/logo.png" alt="">
-        <span>SRC <strong>2026</strong></span>
+        <span>Robotic Competition</span>
     </a>
 
     <nav class="app-sidebar-nav">
@@ -19,9 +18,6 @@ $isLombaPage = in_array($currentFolder, ["sesi", "bracket"], true);
         </a>
         <a class="<?= $currentFolder === "peserta" ? "active" : "" ?>" href="../peserta/index.php">
             <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
-        </a>
-        <a class="<?= $currentFolder === "admin" && $currentPage === "articles.php" ? "active" : "" ?>" href="../admin/articles.php">
-            <i class="fa-solid fa-newspaper" aria-hidden="true"></i>Kelola Artikel
         </a>
         <a class="<?= $currentFolder === "admin" && $currentPage === "categories.php" ? "active" : "" ?>" href="../admin/categories.php">
             <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
@@ -48,7 +44,7 @@ $isLombaPage = in_array($currentFolder, ["sesi", "bracket"], true);
         <i class="fa-solid fa-user-astronaut" aria-hidden="true"></i>
         <span><?= htmlspecialchars($_SESSION["admin_name"] ?? "Admin", ENT_QUOTES, "UTF-8") ?></span>
     </div>
-    <a class="app-sidebar-logout" href="../admin/logout.php" onclick="return confirm('Apakah Anda yakin ingin logout dari sistem SRC 2026?')">
+    <a class="app-sidebar-logout" href="../admin/logout.php" onclick="return confirm('Apakah Anda yakin ingin logout dari sistem Robotic Competition?')">
         <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>Logout
     </a>
 </aside>
@@ -92,20 +88,6 @@ body {
     text-decoration: none;
     font-size: 19px;
     font-weight: 800;
-}
-
-.app-sidebar-brand img {
-    width: 42px;
-    height: 42px;
-    padding: 4px;
-    border: 1px solid rgba(243,213,138,.35);
-    border-radius: 12px;
-    background: rgba(255,255,255,.08);
-    object-fit: contain;
-}
-
-.app-sidebar-brand strong {
-    color: #f3d58a;
 }
 
 .app-sidebar-nav {
@@ -231,11 +213,6 @@ body {
     .app-sidebar-brand {
         margin-bottom: 8px;
         font-size: 16px;
-    }
-
-    .app-sidebar-brand img {
-        width: 34px;
-        height: 34px;
     }
 
     .app-sidebar-nav {

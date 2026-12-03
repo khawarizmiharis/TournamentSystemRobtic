@@ -5,78 +5,117 @@
 
 require "../includes/auth.php";
 require "../config/database.php";
+require_once "../bracket/helper.php";
 require_once "../includes/match_schedule.php";
-require_once "../includes/participant_actions.php";
 require_once "../includes/session_scheduler.php";
 
 $title = "Sesi Pertandingan";
 $kategori = $_GET['kategori'] ?? '';
 
 // ============================================================
-// MAPPING KATEGORI
+// KATEGORI LEGACY DENGAN FORMAT PENILAIAN KHUSUS
 // ============================================================
-$kategoriMap = [
+$legacyKategoriMap = [
     'fastbuilding-sd' => [
         'table' => 'fast_building_sd',
-        'nama'  => 'Fast Building SD',
         'type'  => 'fastbuilding'
     ],
     'fastbuilding-tk' => [
         'table' => 'fast_building_tk',
-        'nama'  => 'Fast Building TK',
         'type'  => 'fastbuilding'
     ],
     'line-follower' => [
         'table' => 'line_follower',
-        'nama'  => 'Line Follower | 12-18 Tahun',
         'type'  => 'line_follower'
     ],
     'innovative-challenge' => [
         'table' => 'innovative_challenge',
-        'nama'  => 'Innovative Challenge',
         'type'  => 'innovative'
     ],
     'creative-innovation-sd' => [
         'table' => 'creative_innovation_sd',
-        'nama'  => 'Creative Innovation Tingkat SD/MI',
         'type'  => 'creative'
     ],
     'creative-innovation-smp' => [
         'table' => 'creative_innovation_smp',
-        'nama'  => 'Creative Innovation Tingkat SMP',
         'type'  => 'creative'
     ],
     'creative-innovation-sma' => [
         'table' => 'creative_innovation_sma',
-        'nama'  => 'Creative Innovation Tingkat SMA/MA',
         'type'  => 'creative_sma'
     ],
     'coding-scratch-sd' => [
         'table' => 'coding_scratch_sd',
-        'nama'  => 'Coding Scratch SD',
         'type'  => 'coding_scratch'
     ],
     'sumo-1kg' => [
         'table' => 'sumo_1kg',
-        'nama'  => 'Sumo 1 Kg',
         'type'  => 'match'
     ],
     'sumo-basic' => [
         'table' => 'sumo_basic',
-        'nama'  => 'Sumo Basic',
         'type'  => 'match'
     ],
     'robot-soccer-junior' => [
         'table' => 'robot_soccer_junior',
-        'nama'  => 'Robot Soccer Junior Tingkat SD/MI',
         'type'  => 'match'
     ],
     'robot-soccer-open-senior' => [
         'table' => 'robot_soccer_open_senior',
-        'nama'  => 'Robot Soccer Open Senior | 12-18 Tahun',
         'type'  => 'match'
     ]
 ];
+
+// Halaman sesi hanya memuat kategori resmi dengan format penilaian.
+$kategoriMap = [];
+$categoryResult = $conn->query("
+    SELECT nama, slug, participant_table
+    FROM categories
+    WHERE use_bracket = 0
+    ORDER BY id ASC
+");
+
+if (!$categoryResult) {
+    http_response_code(500);
+    die('Gagal memuat kategori sesi: ' . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+}
+
+while ($category = $categoryResult->fetch_assoc()) {
+    $slug = trim((string) ($category['slug'] ?? ''));
+    $nama = trim((string) ($category['nama'] ?? ''));
+    if ($slug === '' || $nama === '') {
+        continue;
+    }
+
+    $legacy = $legacyKategoriMap[$slug] ?? null;
+    $table = $legacy['table'] ?? trim((string) ($category['participant_table'] ?? ''));
+    if ($table === '') {
+        $table = sanitizeParticipantTableName($slug);
+    }
+    $type = $legacy['type'] ?? 'generic';
+
+    if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+        http_response_code(500);
+        die('Nama tabel peserta kategori tidak valid.');
+    }
+
+    if ($type === 'generic' && !isBaseTableExists($conn, $table)
+        && !ensureBracketParticipantTable($conn, $table, $nama)) {
+        http_response_code(500);
+        die('Gagal menyiapkan tabel peserta dan sesi: ' . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+    }
+
+    if (!isBaseTableExists($conn, $table)) {
+        http_response_code(500);
+        die('Tabel peserta untuk kategori ' . htmlspecialchars($nama, ENT_QUOTES, 'UTF-8') . ' tidak tersedia.');
+    }
+
+    $kategoriMap[$slug] = [
+        'table' => $table,
+        'nama'  => $nama,
+        'type'  => $type
+    ];
+}
 
 // ============================================================
 // VALIDASI KATEGORI
@@ -330,15 +369,15 @@ include "../includes/navbar.php";
  --src-bg:#f4f7fb;--src-card:#fff;--src-text:#142033;--src-muted:#6b778c;
  --src-border:#dfe6ef;--src-shadow:0 12px 35px rgba(6,26,51,.08);
 }
-body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent 25%),radial-gradient(circle at 95% 5%,rgba(217,164,65,.08),transparent 24%),var(--src-bg);color:var(--src-text);}
+body{background:var(--src-bg);color:var(--src-text);}
 .card-greentech{background:rgba(255,255,255,.97);border:1px solid var(--src-border);border-radius:18px;box-shadow:var(--src-shadow);transition:.22s;color:var(--src-text);}
 .card-greentech-hover:hover{transform:translateY(-4px);border-color:rgba(22,119,200,.3);box-shadow:0 18px 38px rgba(6,26,51,.12);}
 .card-greentech .card-header{background:linear-gradient(180deg,#fff,#f8fafc);border-bottom:1px solid var(--src-border);padding:17px 22px;color:var(--src-navy);}
-.table-greentech{color:var(--src-text);border-color:var(--src-border);white-space:nowrap;}
+.table-greentech{--bs-table-bg:#fff;--bs-table-color:var(--src-text);--bs-table-border-color:var(--src-border);--bs-table-striped-bg:#f8fafc;--bs-table-striped-color:var(--src-text);--bs-table-hover-bg:#f2f8fd;--bs-table-hover-color:var(--src-text);color:var(--src-text);border-color:var(--src-border);white-space:nowrap;}
 .table-greentech thead th{background:var(--src-navy);color:#fff;border-bottom:0;font-weight:750;text-transform:uppercase;font-size:11px;letter-spacing:.06em;padding:13px 12px;}
-.table-greentech tbody tr{border-bottom:1px solid var(--src-border);transition:.18s;background:#fff;}
-.table-greentech tbody tr:nth-child(even){background:#fbfcfe;}
-.table-greentech tbody tr:hover{background:#f2f8fd!important;}
+.table-greentech tbody tr{border-bottom:1px solid var(--src-border);transition:.18s;background:#fff;color:var(--src-text);}
+.table-greentech tbody tr:nth-child(even)>*{background:#f8fafc;}
+.table-greentech tbody tr:hover>*{background:#f2f8fd;}
 .badge-score{background:rgba(22,163,106,.1);color:#08734a;border:1px solid rgba(22,163,106,.2);font-weight:750;padding:6px 11px;border-radius:999px;font-size:12px;}
 .badge-vs{background:rgba(217,164,65,.12);color:#8a6418;border:1px solid rgba(217,164,65,.3);font-weight:750;padding:5px 10px;border-radius:999px;}
 .badge-match-score{background:rgba(22,119,200,.1);color:var(--src-blue);border:1px solid rgba(22,119,200,.2);font-weight:750;padding:6px 11px;border-radius:999px;}
@@ -357,20 +396,32 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 .form-select-greentech option{background:#fff;color:var(--src-text);}
 .text-muted-greentech{color:var(--src-muted)!important;}
 .form-label{color:var(--src-text);font-weight:650;}
-.sesi-hero{position:relative;overflow:hidden;margin-bottom:25px;padding:28px 30px;border-radius:22px;color:#fff;background:linear-gradient(135deg,var(--src-navy),var(--src-blue));box-shadow:0 18px 45px rgba(6,26,51,.15);}
-.sesi-hero:before{content:"";position:absolute;width:300px;height:300px;right:-110px;top:-150px;border:42px solid rgba(217,164,65,.11);border-radius:50%;}
-.sesi-hero:after{content:"";position:absolute;width:180px;height:180px;left:-90px;bottom:-120px;border:28px solid rgba(22,163,106,.1);border-radius:50%;}
-.sesi-hero>*{position:relative;z-index:2;}
-.sesi-kicker{display:inline-flex;gap:8px;align-items:center;padding:6px 11px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(255,255,255,.08);color:var(--src-gold2);font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;}
-.sesi-hero h2{margin:9px 0 5px;font-weight:850;font-size:clamp(1.35rem,2.5vw,1.9rem);}
-.sesi-hero h2 span{color:var(--src-gold2);}
-.sesi-hero p{margin:0;color:rgba(255,255,255,.72);font-size:.9rem;}
-.sesi-card-title{color:#c62828!important;}
+.sesi-hero{margin-bottom:24px;padding:24px 26px;border:1px solid var(--src-border);border-radius:16px;background:#fff;box-shadow:0 5px 18px rgba(6,26,51,.05);}
+.sesi-kicker{display:inline-flex;gap:8px;align-items:center;color:var(--src-blue);font-size:11px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;}
+.sesi-hero h2{margin:8px 0 5px;color:var(--src-navy);font-weight:750;font-size:clamp(1.35rem,2.5vw,1.8rem);}
+.sesi-hero p{margin:0;color:var(--src-muted);font-size:.92rem;}
+.session-back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:12px;color:var(--src-blue);font-size:.88rem;font-weight:650;text-decoration:none;}
+.session-back-link:hover{color:var(--src-navy);text-decoration:underline;}
+.sesi-card-title{color:var(--src-navy)!important;}
 .sesi-category{color:var(--src-blue);font-size:10px;letter-spacing:.08em;}
+.session-category-card{border:1px solid var(--src-border);box-shadow:0 4px 14px rgba(6,26,51,.04);}
+.session-category-card .card-body{gap:20px;}
+.session-category-card h5{color:var(--src-navy)!important;line-height:1.4;}
+.category-section-heading{margin-bottom:16px;}
+.category-section-heading h3{margin:0 0 4px;color:var(--src-navy);font-size:1.05rem;font-weight:700;}
+.category-section-heading p{margin:0;color:var(--src-muted);font-size:.9rem;}
+.session-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;padding:16px 18px;border:1px solid var(--src-border);border-radius:14px;background:#fff;}
+.session-toolbar-heading{min-width:160px;}
+.session-toolbar-heading h3{margin:0;color:var(--src-navy);font-size:1rem;font-weight:700;}
+.session-toolbar-heading p{margin:3px 0 0;color:var(--src-muted);font-size:.82rem;}
+.session-table-search{position:relative;flex:0 1 320px;min-width:220px;}
+.session-table-search .fa-magnifying-glass{position:absolute;top:50%;left:14px;z-index:2;color:var(--src-muted);transform:translateY(-50%);}
+.session-table-search input{padding-left:38px;}
 .table-responsive{border-radius:0 0 18px 18px;}
 .pagination .page-link{border-color:var(--src-border);color:var(--src-navy);background:#fff;border-radius:8px;margin:0 2px;}
 .pagination .page-item.active .page-link{background:var(--src-blue);border-color:var(--src-blue);color:#fff;}
-@media(max-width:768px){.sesi-hero{padding:22px 18px;border-radius:17px}.action-buttons-group .btn{flex:1 1 auto;font-size:12px;padding:7px 10px}.table-greentech{min-width:850px;}}
+.pagination .page-item.disabled .page-link{color:#9aa6b2;background:#f8fafc;border-color:#e7edf3;cursor:not-allowed;}
+@media(max-width:768px){.sesi-hero{padding:20px 18px}.action-buttons-group .btn{flex:1 1 auto;font-size:12px;padding:7px 10px}.table-greentech{min-width:850px;}}
 
 /* HASIL SUMO / SOCCER */
 .match-result-cell {
@@ -523,42 +574,48 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
              SEMUA KATEGORI (GRID VIEW)
         ======================================================= -->
         <div class="sesi-hero">
-            <div class="sesi-kicker"><i class="fas fa-trophy"></i> SUKABUMI ROBOTIC COMPETITION 2026</div>
-            <h2>⏱️ Sesi <span>Pertandingan</span></h2>
-            <p>Kelola sesi, penilaian, dan hasil kompetisi SRC 2026 · GreenTech &amp; AI.</p>
+            <div class="sesi-kicker"><i class="fas fa-stopwatch"></i> Pengelolaan kompetisi</div>
+            <h2>Sesi Pertandingan</h2>
+            <p>Atur jadwal, penilaian, dan hasil pertandingan berdasarkan kategori lomba.</p>
         </div>
 
-        <div class="mb-4">
-            <h2 class="fw-bold sesi-card-title mb-1">
-                Semua Sesi Pertandingan
-            </h2>
-            <p class="text-muted-greentech">
-                Pilih kategori untuk melihat detail sesi dan mengelola penilaian.
-            </p>
+        <div class="category-section-heading">
+            <h3>Pilih kategori lomba</h3>
+            <p>Pilih kategori untuk melihat detail sesi dan mengelola penilaian.</p>
         </div>
 
         <div class="row g-3">
-            <?php foreach ($kategoriMap as $slug => $item): ?>
-                <div class="col-md-6 col-lg-4">
-                    <div class="card card-greentech card-greentech-hover h-100">
-                        <div class="card-body d-flex flex-column justify-content-between p-4">
-                            <div>
-                                <div class="text-muted-greentech small text-uppercase fw-bold mb-1">
-                                    Kategori <?= strtoupper($item['type']) ?>
+            <?php if (!empty($kategoriMap)): ?>
+                <?php foreach ($kategoriMap as $slug => $item): ?>
+                    <div class="col-md-6 col-lg-4">
+                        <div class="card card-greentech card-greentech-hover session-category-card h-100">
+                            <div class="card-body d-flex flex-column justify-content-between p-4">
+                                <div>
+                                    <div class="text-muted-greentech small text-uppercase fw-bold mb-1">
+                                        Kategori <?= $item['type'] === 'generic' ? 'PENILAIAN UMUM' : htmlspecialchars(str_replace('_', ' ', strtoupper($item['type']))) ?>
+                                    </div>
+                                    <h5 class="fw-bold mb-3">
+                                        <?= htmlspecialchars($item['nama']) ?>
+                                    </h5>
                                 </div>
-                                <h5 class="fw-bold text-white mb-3">
-                                    <?= htmlspecialchars($item['nama']) ?>
-                                </h5>
-                            </div>
-                            <div>
-                                <a href="index.php?kategori=<?= urlencode($slug) ?>" class="btn btn-greentech-primary w-100">
-                                    <i class="fas fa-stopwatch me-1"></i> Kelola Sesi
-                                </a>
+                                <div>
+                                    <a href="index.php?kategori=<?= urlencode($slug) ?>" class="btn btn-greentech-primary w-100">
+                                        <i class="fas fa-stopwatch me-1"></i> Kelola Sesi
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <div class="col-12">
+                    <div class="card card-greentech">
+                        <div class="card-body text-center text-muted-greentech py-5">
+                            Belum ada kategori dengan format sesi penilaian.
+                        </div>
+                    </div>
                 </div>
-            <?php endforeach; ?>
+            <?php endif; ?>
         </div>
 
     <?php else: ?>
@@ -586,87 +643,65 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
         <!-- HEADER KATEGORI & ACTION BUTTONS -->
         <div class="sesi-hero">
-            <div class="sesi-kicker"><i class="fas fa-stopwatch"></i> SRC 2026 · SESI &amp; PENILAIAN</div>
-            <h2>⚡ <span><?= htmlspecialchars($judulKategori) ?></span></h2>
-            <p>Kelola jadwal sesi, penilaian, dan hasil pertandingan secara terintegrasi.</p>
+            <a href="index.php" class="session-back-link">
+                <i class="fas fa-arrow-left"></i>
+                Semua Sesi
+            </a>
+            <div class="sesi-kicker"><i class="fas fa-stopwatch"></i> Sesi dan penilaian</div>
+            <h2><?= htmlspecialchars($judulKategori) ?></h2>
+            <p><?= $type === 'generic' ? 'Lihat peserta, pembagian sesi, dan waktu mulai pertandingan.' : 'Kelola jadwal sesi, penilaian, dan hasil pertandingan.' ?></p>
         </div>
 
-        <div class="d-flex justify-content-between align-items-lg-center flex-column flex-lg-row gap-3 mb-4">
+        <div class="session-toolbar">
+            <div class="session-toolbar-heading">
+                <h3>Aksi sesi</h3>
+                <p>Jadwal, data, dan ekspor hasil</p>
+            </div>
+            <div class="action-buttons-group d-flex flex-wrap gap-2">
 
-    <!-- JUDUL KATEGORI -->
-    <div class="page-section-title">
-        <div class="d-flex align-items-center gap-2 mb-1">
-            <span class="section-icon">
-                <i class="fas fa-stopwatch"></i>
-            </span>
+                <!-- ACAK & JADWALKAN SESI OTOMATIS -->
+                <button
+                    type="button"
+                    class="btn btn-greentech-accent"
+                    data-bs-toggle="modal"
+                    data-bs-target="#modalAutoSchedule"
+                    title="Acak urutan peserta & buat sesi beserta jadwal waktu otomatis">
+                    <i class="fas fa-shuffle me-1"></i>
+                    Acak &amp; Jadwalkan Sesi
+                </button>
 
-            <h2 class="fw-bold mb-0">
-                <?= htmlspecialchars($judulKategori) ?>
-            </h2>
+                <!-- IMPORT -->
+                <button
+                    type="button"
+                    class="btn btn-src-import"
+                    data-bs-toggle="modal"
+                    data-bs-target="#modalImportExcel"
+                    title="Import Data Excel">
+                    <i class="fas fa-file-import me-1"></i>
+                    Import
+                </button>
+
+                <!-- EXPORT EXCEL -->
+                <a
+                    href="helpers/export_excel.php?kategori=<?= urlencode($kategori) ?>"
+                    class="btn btn-src-excel"
+                    title="Export ke Excel">
+                    <i class="fas fa-file-excel me-1"></i>
+                    Excel
+                </a>
+
+                <!-- EXPORT PDF -->
+                <a
+                    href="helpers/export_pdf.php?kategori=<?= urlencode($kategori) ?>"
+                    class="btn btn-src-pdf"
+                    target="_blank"
+                    title="Export ke PDF">
+                    <i class="fas fa-file-pdf me-1"></i>
+                    PDF
+                </a>
+
+            </div>
         </div>
-
-        <p class="text-muted-greentech mb-0 small">
-            Kelola jadwal sesi dan nilai hasil pertandingan SRC 2026.
-        </p>
-    </div>
-
-
-    <!-- ACTION BUTTONS -->
-    <div class="action-buttons-group d-flex flex-wrap gap-2">
-
-        <!-- ACAK & JADWALKAN SESI OTOMATIS -->
-        <button
-            type="button"
-            class="btn btn-greentech-accent"
-            data-bs-toggle="modal"
-            data-bs-target="#modalAutoSchedule"
-            title="Acak urutan peserta & buat sesi beserta jadwal waktu otomatis">
-            <i class="fas fa-shuffle me-1"></i>
-            Acak &amp; Jadwalkan Sesi
-        </button>
-
-        <!-- IMPORT -->
-        <button
-            type="button"
-            class="btn btn-src-import"
-            data-bs-toggle="modal"
-            data-bs-target="#modalImportExcel"
-            title="Import Data Excel">
-            <i class="fas fa-file-import me-1"></i>
-            Import
-        </button>
-
-        <!-- EXPORT EXCEL -->
-        <a
-            href="helpers/export_excel.php?kategori=<?= urlencode($kategori) ?>"
-            class="btn btn-src-excel"
-            title="Export ke Excel">
-            <i class="fas fa-file-excel me-1"></i>
-            Excel
-        </a>
-
-        <!-- EXPORT PDF -->
-        <a
-            href="helpers/export_pdf.php?kategori=<?= urlencode($kategori) ?>"
-            class="btn btn-src-pdf"
-            target="_blank"
-            title="Export ke PDF">
-            <i class="fas fa-file-pdf me-1"></i>
-            PDF
-        </a>
-
-        <!-- KEMBALI -->
-        <a
-            href="index.php"
-            class="btn btn-src-back"
-            title="Kembali ke Semua Sesi">
-            <i class="fas fa-arrow-left me-1"></i>
-            Semua Sesi
-        </a>
-
-    </div>
-
-</div>
 
         <!-- NOTIFIKASI -->
         <?php if (($_GET['status'] ?? '') === 'updated'): ?>
@@ -692,10 +727,13 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
         <!-- TABEL UTAMA -->
         <div class="card card-greentech mb-4">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <h5 class="mb-0 fw-bold fs-6">📋 Sesi & Record Penilaian</h5>
-                <!-- SEARCH BAR -->
-                <div style="min-width: 220px;" class="w-100 w-md-auto">
-                    <input type="text" id="tableSearch" class="form-control form-control-greentech form-control-sm" placeholder="🔍 Cari nama peserta / sekolah...">
+                <h5 class="mb-0 fw-bold fs-6">
+                    <i class="fas fa-list-check me-2 text-primary"></i>
+                    <?= $type === 'generic' ? 'Daftar Peserta dan Sesi' : 'Daftar Sesi dan Penilaian' ?>
+                </h5>
+                <div class="session-table-search">
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                    <input type="text" id="tableSearch" class="form-control form-control-greentech form-control-sm" placeholder="Cari peserta atau sekolah" aria-label="Cari peserta atau sekolah">
                 </div>
             </div>
             <div class="card-body p-0">
@@ -721,7 +759,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                         <td>
                                             <?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?>
@@ -767,7 +805,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                         <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="waktu_tercepat" value="<?= htmlspecialchars((string)($row['waktu_tercepat'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
@@ -796,7 +834,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                         <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="ketepatan_wiring" value="<?= $row['ketepatan_wiring'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
@@ -829,7 +867,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                         <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <?php if ($type === 'creative_sma'): ?><td><?= htmlspecialchars($row['tema'] ?? '-') ?></td><?php endif; ?>
@@ -861,7 +899,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 <?php foreach ($rows as $index => $row): ?>
                                     <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number"><?= $index + 1 ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong><?= participantEditAction((int) $row['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                         <td><?= htmlspecialchars($row['sesi_pertandingan'] ?? '-') ?><input type="time" class="form-control form-control-sm inline-score-input mt-1" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>" aria-label="Waktu mulai pertandingan"></td>
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="kreativitas_inovasi" value="<?= $row['kreativitas_inovasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
@@ -898,10 +936,10 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                                 ?>
                                     <tr data-sesi="<?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
                                         <td class="ps-4 row-number">#<?= $nomorMatch++ ?></td>
-                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($peserta1['nama_peserta']) ?></strong><?= participantEditAction((int) $peserta1['id'], $table, 'sesi', $kategori) ?></td>
+                                        <td><strong class="sesi-card-title"><?= htmlspecialchars($peserta1['nama_peserta']) ?></strong></td>
                                         <td><?= htmlspecialchars($peserta1['sekolah']) ?></td>
                                         <td class="text-center"><?php if ($peserta2): ?><span class="badge badge-vs">VS</span><?php else: ?><span class="badge bg-secondary">BYE</span><?php endif; ?></td>
-                                        <td><?= $peserta2 ? '<strong class="sesi-card-title">' . htmlspecialchars($peserta2['nama_peserta']) . '</strong>' . participantEditAction((int) $peserta2['id'], $table, 'sesi', $kategori) : '-' ?></td>
+                                        <td><?= $peserta2 ? '<strong class="sesi-card-title">' . htmlspecialchars($peserta2['nama_peserta']) . '</strong>' : '-' ?></td>
                                         <td><?= $peserta2 ? htmlspecialchars($peserta2['sekolah']) : '-' ?></td>
                                         <td>
                                             <?= htmlspecialchars($peserta1['sesi_pertandingan'] ?? '-') ?>
@@ -968,13 +1006,42 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                             <?php endif; ?>
                             </tbody>
                         </table>
+                    <?php else: ?>
+                        <table class="table table-greentech align-middle mb-0" id="dataTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4" style="width:60px;">No</th>
+                                    <th>Nama Peserta</th>
+                                    <th>Sekolah</th>
+                                    <th>Sesi Pertandingan</th>
+                                    <th class="pe-4">Waktu Mulai</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (count($rows) > 0): ?>
+                                    <?php foreach ($rows as $index => $row): ?>
+                                        <tr data-sesi="<?= htmlspecialchars($row['sesi_pertandingan'] ?? '', ENT_QUOTES) ?>">
+                                            <td class="ps-4 row-number"><?= $index + 1 ?></td>
+                                            <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
+                                            <td><?= htmlspecialchars($row['sekolah']) ?></td>
+                                            <td><?= htmlspecialchars($row['sesi_pertandingan'] ?: 'Belum dijadwalkan') ?></td>
+                                            <td class="pe-4"><?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? 'Belum diatur') ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr class="no-data">
+                                        <td colspan="5" class="text-center py-5 text-muted-greentech">Belum ada peserta pada kategori ini.</td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
                     <?php endif; ?>
 
                 </div>
             </div>
             <!-- PAGINATION FOOTER -->
             <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2 py-3">
-                <div class="text-muted-greentech small" id="tableInfo">Showing 0 to 0 of 0 entries</div>
+                <div class="text-muted-greentech small" id="tableInfo">Memuat daftar peserta...</div>
                 <nav>
                     <ul class="pagination pagination-sm mb-0" id="tablePagination">
                         <!-- Rendered via JS -->
@@ -1391,45 +1458,8 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 <?php endif; ?>
 <style>
     /* =========================================================
-   SRC 2026 - PAGE TITLE & ACTION TOOLBAR
+   SESSION ACTION TOOLBAR
    ========================================================= */
-
-.page-section-title {
-    min-width: 0;
-}
-
-.page-section-title h2 {
-    color: var(--src-navy);
-    font-size: 1.45rem;
-    letter-spacing: -.02em;
-}
-
-.section-icon {
-    width: 40px;
-    height: 40px;
-    flex: 0 0 40px;
-
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    border-radius: 11px;
-
-    color: #fff;
-
-    background: linear-gradient(
-        135deg,
-        var(--src-blue-light),
-        var(--src-blue)
-    );
-
-    box-shadow:
-        0 6px 16px rgba(11,79,138,.18);
-}
-
-.page-section-title p {
-    margin-left: 48px;
-}
 
 
 /* =========================================================
@@ -1471,7 +1501,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
     background: linear-gradient(
         135deg,
-        var(--src-blue-light),
+        var(--src-blue2),
         var(--src-blue)
     );
 
@@ -1535,37 +1565,15 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 }
 
 
-/* BACK */
-
-.btn-src-back {
-    color: var(--src-navy);
-    background: #fff;
-
-    border: 1px solid var(--src-border);
-}
-
-.btn-src-back:hover {
-    color: var(--src-blue);
-
-    background: #f4f8fc;
-
-    border-color: rgba(22,119,200,.30);
-
-    transform: translateY(-2px);
-
-    box-shadow:
-        0 7px 18px rgba(6,26,51,.08);
-}
-
-
 /* =========================================================
    MOBILE
    ========================================================= */
 
 @media (max-width: 991.98px) {
 
-    .page-section-title {
-        width: 100%;
+    .session-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
     }
 
     .action-buttons-group {
@@ -1578,21 +1586,6 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
 @media (max-width: 576px) {
 
-    .page-section-title h2 {
-        font-size: 1.2rem;
-    }
-
-    .section-icon {
-        width: 36px;
-        height: 36px;
-        flex-basis: 36px;
-    }
-
-    .page-section-title p {
-        margin-left: 44px;
-        font-size: 11px;
-    }
-
     .action-buttons-group {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
@@ -1601,6 +1594,8 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
     .action-buttons-group .btn {
         width: 100%;
+        min-width: 0;
+        white-space: normal;
     }
 
 }
@@ -1630,6 +1625,7 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
 
                 const totalRows = filteredRows.length;
                 const totalPages = Math.ceil(totalRows / rowsPerPage) || 1;
+                paginationEl.closest('nav').hidden = totalPages <= 1;
 
                 if (currentPage > totalPages) currentPage = totalPages;
                 if (currentPage < 1) currentPage = 1;
@@ -1641,28 +1637,28 @@ body{background:radial-gradient(circle at 5% 0%,rgba(22,119,200,.08),transparent
                 currentRows.forEach(r => r.style.display = '');
 
                 if (totalRows === 0) {
-                    infoEl.textContent = `Showing 0 to 0 of 0 entries`;
+                    infoEl.textContent = 'Menampilkan 0 peserta';
                 } else {
-                    infoEl.textContent = `Showing ${start + 1} to ${Math.min(end, totalRows)} of ${totalRows} entries`;
+                    infoEl.textContent = `Menampilkan ${start + 1} sampai ${Math.min(end, totalRows)} dari ${totalRows} peserta`;
                 }
 
                 let paginationHtml = '';
                 paginationHtml += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
-                    <a class="page-link bg-dark border-secondary text-light" href="#" data-page="${currentPage - 1}">Prev</a>
+                    <a class="page-link" href="#" data-page="${currentPage - 1}">Sebelumnya</a>
                 </li>`;
 
                 for (let i = 1; i <= totalPages; i++) {
                     if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
                         paginationHtml += `<li class="page-item ${i === currentPage ? 'active' : ''}">
-                            <a class="page-link ${i === currentPage ? 'bg-success border-success text-dark fw-bold' : 'bg-dark border-secondary text-light'}" href="#" data-page="${i}">${i}</a>
+                            <a class="page-link" href="#" data-page="${i}">${i}</a>
                         </li>`;
                     } else if (i === currentPage - 2 || i === currentPage + 2) {
-                        paginationHtml += `<li class="page-item disabled"><span class="page-link bg-dark border-secondary text-muted">...</span></li>`;
+                        paginationHtml += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
                     }
                 }
 
                 paginationHtml += `<li class="page-item ${currentPage === totalPages || totalPages === 0 ? 'disabled' : ''}">
-                    <a class="page-link bg-dark border-secondary text-light" href="#" data-page="${currentPage + 1}">Next</a>
+                    <a class="page-link" href="#" data-page="${currentPage + 1}">Berikutnya</a>
                 </li>`;
 
                 paginationEl.innerHTML = paginationHtml;

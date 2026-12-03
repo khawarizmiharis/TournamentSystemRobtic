@@ -52,7 +52,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'create') {
         $nama       = trim($_POST['nama'] ?? '');
         $useBracket = isset($_POST['use_bracket']) && $_POST['use_bracket'] === '1' ? 1 : 0;
-        $icon       = trim($_POST['icon'] ?? 'fa-robot');
         $deskripsi  = trim($_POST['deskripsi'] ?? '');
 
         if ($nama === '') {
@@ -71,22 +70,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $chk->close();
 
             $bracketMode = $useBracket ? 'knockout' : 'none';
-            $participantTable = $useBracket ? sanitizeParticipantTableName($slug) : null;
+            $participantTable = sanitizeParticipantTableName($slug);
             $bracketKey = $useBracket ? $nama : null;
-            $stmt = $conn->prepare("INSERT INTO categories (nama, slug, use_bracket, bracket_mode, participant_table, bracket_key, icon, deskripsi) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-            $stmt->bind_param("ssisssss", $nama, $slug, $useBracket, $bracketMode, $participantTable, $bracketKey, $icon, $deskripsi);
-            if ($stmt->execute()) {
-                $stmt->close();
-                if ($useBracket && $participantTable) {
-                    ensureBracketParticipantTable($conn, $participantTable, $nama);
-                }
-                header("Location: categories.php?msg=created");
-                exit;
-            } else {
-                $message = 'Gagal menambahkan kategori: ' . $conn->error;
+            if (isBaseTableExists($conn, $participantTable)) {
+                $message = 'Nama kategori menghasilkan nama tabel peserta yang sudah digunakan. Ubah nama kategori terlebih dahulu.';
                 $messageType = 'danger';
+            } elseif (!ensureBracketParticipantTable($conn, $participantTable, $nama)) {
+                $message = 'Gagal menyiapkan tabel peserta dan sesi: ' . $conn->error;
+                $messageType = 'danger';
+            } else {
+                $stmt = $conn->prepare("INSERT INTO categories (nama, slug, use_bracket, bracket_mode, participant_table, bracket_key, deskripsi) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                if (!$stmt) {
+                    $message = 'Gagal menyiapkan penyimpanan kategori: ' . $conn->error;
+                    $messageType = 'danger';
+                } else {
+                    $stmt->bind_param("ssissss", $nama, $slug, $useBracket, $bracketMode, $participantTable, $bracketKey, $deskripsi);
+                    if ($stmt->execute()) {
+                        $stmt->close();
+                        header("Location: categories.php?msg=created");
+                        exit;
+                    }
+                    $message = 'Gagal menambahkan kategori: ' . $stmt->error;
+                    $messageType = 'danger';
+                    $stmt->close();
+                }
             }
-            $stmt->close();
         }
     }
 
@@ -97,7 +105,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id         = (int)($_POST['id'] ?? 0);
         $nama       = trim($_POST['nama'] ?? '');
         $useBracket = isset($_POST['use_bracket']) && $_POST['use_bracket'] === '1' ? 1 : 0;
-        $icon       = trim($_POST['icon'] ?? 'fa-robot');
         $deskripsi  = trim($_POST['deskripsi'] ?? '');
         $syncAll    = !empty($_POST['sync_participants']);
 
@@ -130,13 +137,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $oldBracketKey = !empty($oldCat['bracket_key']) ? $oldCat['bracket_key'] : $oldNama;
             $newBracketKey = $useBracket ? $nama : ($oldCat['bracket_key'] ?? null);
 
-            $stmt = $conn->prepare("UPDATE categories SET nama = ?, slug = ?, use_bracket = ?, bracket_mode = ?, participant_table = ?, bracket_key = ?, icon = ?, deskripsi = ? WHERE id = ?");
-            $stmt->bind_param("ssisssssi", $nama, $slug, $useBracket, $bracketMode, $participantTable, $newBracketKey, $icon, $deskripsi, $id);
+            $stmt = $conn->prepare("UPDATE categories SET nama = ?, slug = ?, use_bracket = ?, bracket_mode = ?, participant_table = ?, bracket_key = ?, deskripsi = ? WHERE id = ?");
+            $stmt->bind_param("ssissssi", $nama, $slug, $useBracket, $bracketMode, $participantTable, $newBracketKey, $deskripsi, $id);
 
             if ($stmt->execute()) {
                 $stmt->close();
                 if ($useBracket && !empty($participantTable)) {
-                    ensureBracketParticipantTable($conn, $participantTable, $nama);
+                    if (!ensureBracketParticipantTable($conn, $participantTable, $nama)) {
+                        http_response_code(500);
+                        die('Gagal menyiapkan tabel peserta: ' . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+                    }
                     if ($oldBracketKey !== $nama) {
                         syncBracketCategoryReferences($conn, $oldBracketKey, $nama, $participantTable);
                     }
@@ -257,7 +267,7 @@ if ($catRes) {
 }
 $totalKategori = count($catList);
 
-$title = "Kelola Kategori Pertandingan | SRC 2026";
+$title = "Kelola Kategori Pertandingan | Robotic Competition";
 ?>
 <!doctype html>
 <html lang="id">
@@ -454,7 +464,7 @@ $title = "Kelola Kategori Pertandingan | SRC 2026";
             <h2 class="fw-bold mb-1" style="color: var(--src-navy);">
                 <i class="fa-solid fa-robot text-primary me-2"></i>Kelola Kategori Pertandingan
             </h2>
-            <p class="text-muted mb-0">Kelola nama dan format tanding untuk kategori kompetisi SRC 2026.</p>
+            <p class="text-muted mb-0">Kelola nama dan format tanding untuk kategori kompetisi Robotic Competition.</p>
         </div>
         <div class="d-flex gap-2">
             <a href="dashboard.php" class="btn btn-outline-secondary rounded-pill px-3 py-2 fw-bold text-nowrap">
@@ -543,7 +553,6 @@ $title = "Kelola Kategori Pertandingan | SRC 2026";
                         <?php $no = 1; foreach ($catList as $c): ?>
                             <?php 
                             $isBracket = (int)$c['use_bracket'] === 1;
-                            $iconClass = !empty($c['icon']) ? $c['icon'] : 'fa-robot';
                             ?>
                             <tr class="category-row" 
                                 data-name="<?= strtolower(htmlspecialchars($c['nama'])) ?>" 
@@ -577,7 +586,6 @@ $title = "Kelola Kategori Pertandingan | SRC 2026";
                                             data-id="<?= $c['id'] ?>"
                                             data-nama="<?= htmlspecialchars($c['nama'], ENT_QUOTES) ?>"
                                             data-use-bracket="<?= (int)$c['use_bracket'] ?>"
-                                            data-icon="<?= htmlspecialchars($iconClass, ENT_QUOTES) ?>"
                                             data-deskripsi="<?= htmlspecialchars($c['deskripsi'] ?? '', ENT_QUOTES) ?>"
                                             data-peserta="<?= $c['total_peserta'] ?>">
                                             <i class="fa-solid fa-pen-to-square me-1"></i>Ubah
@@ -639,29 +647,6 @@ MODAL TAMBAH KATEGORI
                             <small class="text-muted">Tentukan apakah kategori ini menggunakan bagan eliminasi atau sesi penilaian.</small>
                         </div>
 
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-bold">Ikon FontAwesome</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light" id="createIconPreview"><i class="fa-solid fa-robot"></i></span>
-                                <select name="icon_preset" id="createIconPreset" class="form-select">
-                                    <option value="fa-robot">Robot (fa-robot)</option>
-                                    <option value="fa-futbol">Sepak Bola (fa-futbol)</option>
-                                    <option value="fa-shield-halved">Sumo / Tarung (fa-shield-halved)</option>
-                                    <option value="fa-shield">Perisai (fa-shield)</option>
-                                    <option value="fa-cubes">Cubes / Rakit (fa-cubes)</option>
-                                    <option value="fa-cube">Cube (fa-cube)</option>
-                                    <option value="fa-route">Line Follower (fa-route)</option>
-                                    <option value="fa-code">Coding / Scratch (fa-code)</option>
-                                    <option value="fa-lightbulb">Inovasi / Ide (fa-lightbulb)</option>
-                                    <option value="fa-microchip">Microchip / IoT (fa-microchip)</option>
-                                    <option value="fa-brain">AI / Brain (fa-brain)</option>
-                                    <option value="fa-trophy">Trophy (fa-trophy)</option>
-                                    <option value="custom">Ketik Sendiri...</option>
-                                </select>
-                            </div>
-                            <input type="text" name="icon" id="createIconInput" class="form-control mt-2 font-monospace d-none" value="fa-robot" placeholder="fa-solid fa-...">
-                        </div>
-
                         <div class="col-12">
                             <label class="form-label fw-bold">Deskripsi / Keterangan Kategori</label>
                             <textarea name="deskripsi" class="form-control" rows="3" placeholder="Jelaskan secara singkat mengenai kategori perlombaan, kriteria peserta, atau fokus kompetisi ini..."></textarea>
@@ -717,15 +702,6 @@ MODAL EDIT KATEGORI
                                 <option value="0">Sistem Sesi Penilaian (Juri &amp; Waktu/Ketepatan)</option>
                                 <option value="1">Sistem Bagan / Bracket (Turnamen Eliminasi &amp; Grup)</option>
                             </select>
-                        </div>
-
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-bold">Ikon FontAwesome</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light" id="editIconPreview"><i class="fa-solid fa-robot"></i></span>
-                                <input type="text" name="icon" id="editIconInput" class="form-control font-monospace" placeholder="fa-robot">
-                            </div>
-                            <small class="text-muted">Nama class FontAwesome (misal: <code>fa-futbol</code>, <code>fa-shield-halved</code>, <code>fa-route</code>, <code>fa-lightbulb</code>).</small>
                         </div>
 
                         <div class="col-12">
@@ -830,32 +806,18 @@ document.addEventListener("DOMContentLoaded", function() {
             const id = this.getAttribute("data-id");
             const nama = this.getAttribute("data-nama");
             const useBracket = this.getAttribute("data-use-bracket");
-            const icon = this.getAttribute("data-icon") || "fa-robot";
             const deskripsi = this.getAttribute("data-deskripsi") || "";
             const peserta = this.getAttribute("data-peserta") || "0";
 
             document.getElementById("editId").value = id;
             document.getElementById("editNama").value = nama;
             document.getElementById("editUseBracket").value = useBracket;
-            document.getElementById("editIconInput").value = icon;
             document.getElementById("editDeskripsi").value = deskripsi;
             document.getElementById("editPesertaCount").textContent = peserta;
-
-            const iconPreview = document.getElementById("editIconPreview");
-            iconPreview.innerHTML = `<i class="fa-solid ${icon}"></i>`;
 
             editModal.show();
         });
     });
-
-    // Update icon preview dynamically in edit modal
-    const editIconInput = document.getElementById("editIconInput");
-    if (editIconInput) {
-        editIconInput.addEventListener("input", function() {
-            const iconClass = this.value.trim() || "fa-robot";
-            document.getElementById("editIconPreview").innerHTML = `<i class="fa-solid ${iconClass}"></i>`;
-        });
-    }
 
     // Modal Delete Button Listener
     document.querySelectorAll(".btn-delete-category").forEach(button => {
@@ -880,30 +842,6 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     });
 
-    // Create Modal Preset Icon Handling
-    const createIconPreset = document.getElementById("createIconPreset");
-    const createIconInput = document.getElementById("createIconInput");
-    const createIconPreview = document.getElementById("createIconPreview");
-
-    if (createIconPreset) {
-        createIconPreset.addEventListener("change", function() {
-            if (this.value === "custom") {
-                createIconInput.classList.remove("d-none");
-                createIconInput.focus();
-            } else {
-                createIconInput.classList.add("d-none");
-                createIconInput.value = this.value;
-                createIconPreview.innerHTML = `<i class="fa-solid ${this.value}"></i>`;
-            }
-        });
-    }
-
-    if (createIconInput) {
-        createIconInput.addEventListener("input", function() {
-            const icon = this.value.trim() || "fa-robot";
-            createIconPreview.innerHTML = `<i class="fa-solid ${icon}"></i>`;
-        });
-    }
 });
 </script>
 </body>

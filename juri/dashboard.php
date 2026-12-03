@@ -20,7 +20,7 @@ $initial = strtoupper(substr($judgeName, 0, 1));
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>Dashboard Juri | SRC 2026</title>
+<title>Dashboard Juri | Robotic Competition</title>
 
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 
@@ -260,10 +260,7 @@ body {
 <aside class="sidebar">
 
     <div class="brand">
-
-        <i class="fa-solid fa-robot me-2"></i>
-
-        SRC <span>2026</span>
+        Robotic Competition
 
     </div>
 
@@ -340,7 +337,7 @@ body {
             <strong>Dashboard Juri</strong>
 
             <div class="muted">
-                Sukabumi Robotic Competition 2026
+                Robotic Competition
             </div>
 
         </div>
@@ -383,7 +380,7 @@ body {
         <section class="welcome">
 
             <small class="text-warning fw-bold">
-                JUDGE WORKSPACE - SRC 2026
+                JUDGE WORKSPACE - ROBOTIC COMPETITION
             </small>
 
             <h2 class="mt-2">

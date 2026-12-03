@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Login Juri | SRC 2026</title>
+    <title>Login Juri | Robotic Competition</title>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 
@@ -227,8 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="login-banner">
 
         <div class="fw-bold">
-            <i class="fa-solid fa-robot me-2"></i>
-            SRC <span class="gold">2026</span>
+            Robotic Competition
         </div>
 
         <div>

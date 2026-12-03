@@ -27,7 +27,7 @@ $offset = ($page - 1) * $limit;
 // MAPPING KATEGORI
 // ============================================================
 
-$kategoriMap = [
+$kategoriTableMap = [
 
     'fastbuilding-sd' => [
         'table' => 'fast_building_sd',
@@ -90,6 +90,68 @@ $kategoriMap = [
     ]
 
 ];
+
+// Tampilkan dan proses hanya kategori yang terdaftar serta memiliki tabel peserta.
+$kategoriMap = [];
+$kategoriResult = $conn->query("SELECT * FROM categories ORDER BY id ASC");
+
+if (!$kategoriResult) {
+    die("Gagal memuat kategori: " . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+}
+
+$tableResult = $conn->query("
+    SELECT TABLE_NAME AS table_name
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+");
+
+if (!$tableResult) {
+    die("Gagal memuat tabel peserta: " . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+}
+
+$participantTables = [];
+while ($tableRow = $tableResult->fetch_assoc()) {
+    $participantTables[$tableRow['table_name']] = true;
+}
+
+while ($category = $kategoriResult->fetch_assoc()) {
+    $slug = trim((string) ($category['slug'] ?? ''));
+    $nama = trim((string) ($category['nama'] ?? ''));
+
+    if ($slug === '' || $nama === '') {
+        continue;
+    }
+
+    $table = $kategoriTableMap[$slug]['table']
+        ?? trim((string) ($category['participant_table'] ?? ''));
+    if ($table === '') {
+        $table = sanitizeParticipantTableName($slug);
+    }
+
+    if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+        continue;
+    }
+
+    if (
+        !isset($kategoriTableMap[$slug])
+        && (int) ($category['use_bracket'] ?? 0) === 0
+        && !isset($participantTables[$table])
+    ) {
+        if (!ensureBracketParticipantTable($conn, $table, $nama)) {
+            die('Gagal menyiapkan tabel peserta dan sesi: ' . htmlspecialchars($conn->error, ENT_QUOTES, 'UTF-8'));
+        }
+        $participantTables[$table] = true;
+    }
+
+    if (!isset($participantTables[$table])) {
+        continue;
+    }
+
+    $kategoriMap[$slug] = [
+        'table' => $table,
+        'nama' => $nama,
+    ];
+}
 
 
 // ============================================================

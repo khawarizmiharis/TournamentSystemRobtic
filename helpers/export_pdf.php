@@ -873,8 +873,6 @@ $html .= '
             "
         >
 
-            Sukabumi,
-
             ' .
             formatTanggalIndonesia(
                 date('Y-m-d')
