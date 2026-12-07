@@ -6,7 +6,7 @@
  * File: bracket/update_knockout.php
  */
 
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/judge_or_admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/helper.php';
@@ -77,6 +77,10 @@ if (!empty($_POST['save_schedule'])) {
 }
 
 if (!empty($_POST['set_live'])) {
+    if (!canInputScores()) {
+        header("Location: " . $returnPage . "?status=judge_only");
+        exit;
+    }
     $stmtLive = $conn->prepare("UPDATE knockout_matches SET status = 'Berlangsung', updated_at = NOW() WHERE id = ?");
     $stmtLive->bind_param('i', $matchId);
     $stmtLive->execute();
@@ -85,6 +89,11 @@ if (!empty($_POST['set_live'])) {
         saveMatchStartTime($conn, 'knockout', $kategori, $matchId, $waktuMulai);
     }
     header("Location: " . $returnPage . "?status=live_updated");
+    exit;
+}
+
+if (!canInputScores()) {
+    header("Location: " . $returnPage . "?status=judge_only");
     exit;
 }
 

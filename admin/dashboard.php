@@ -571,54 +571,58 @@ body {
     }
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 850px) {
     .admin-sidebar {
-        position: sticky;
-        top: 0;
-        bottom: auto;
-        display: block;
-        width: 100%;
-        padding: 12px 16px;
-    }
-
-    .admin-sidebar::after {
-        top: auto;
-        bottom: 0;
-        width: 100%;
-        height: 2px;
+        width: 75px;
+        padding: 20px 8px;
     }
 
     .admin-sidebar-title {
-        margin: 0 0 8px;
-        font-size: 16px;
+        display: none;
     }
 
-    .admin-sidebar-title i {
-        width: 32px;
-        height: 32px;
-    }
-
-    .admin-sidebar-nav {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-
-    .admin-sidebar-nav a {
-        flex: 1 1 auto;
+    .admin-sidebar-nav a,
+    .admin-sidebar-group summary {
         justify-content: center;
-        padding: 9px 10px;
-        font-size: 11px;
+        gap: 0;
+        padding: 12px 8px;
     }
 
-    .admin-sidebar-nav a.active {
-        box-shadow: inset 0 -2px #e0b750;
+    .admin-sidebar-label,
+    .admin-sidebar-group summary > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .admin-sidebar-group .submenu-indicator {
+        display: none;
+    }
+
+    .admin-sidebar-submenu {
+        margin: 4px 0;
+        padding-left: 0;
+        border-left: 0;
+    }
+
+    .admin-sidebar-submenu a {
+        justify-content: center;
+        padding: 9px 8px;
     }
 
     .admin-main {
-        margin-left: 0;
+        margin-left: 75px;
+        min-width: 0;
     }
+}
 
+@media (max-width: 767.98px) {
     .dashboard-header {
         border-radius: 18px;
         padding: 22px 18px;
@@ -657,34 +661,34 @@ body {
     </h2>
     <nav class="admin-sidebar-nav">
         <a href="dashboard.php" class="active" aria-current="page">
-            <i class="fa-solid fa-house" aria-hidden="true"></i>Dashboard
+            <i class="fa-solid fa-house" aria-hidden="true"></i><span class="admin-sidebar-label">Dashboard</span>
         </a>
         <a href="judges.php">
-            <i class="fa-solid fa-users-gear" aria-hidden="true"></i>Manajemen Juri
+            <i class="fa-solid fa-users-gear" aria-hidden="true"></i><span class="admin-sidebar-label">Manajemen Juri</span>
         </a>
         <a href="../peserta/index.php">
-            <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
+            <i class="fa-solid fa-users" aria-hidden="true"></i><span class="admin-sidebar-label">Peserta</span>
         </a>
         <a href="categories.php">
-            <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
+            <i class="fa-solid fa-shapes" aria-hidden="true"></i><span class="admin-sidebar-label">Kategori Lomba</span>
         </a>
         <details class="admin-sidebar-group">
             <summary>
                 <i class="fa-solid fa-trophy" aria-hidden="true"></i>
-                <span>Manajemen Lomba</span>
+                <span class="admin-sidebar-label">Manajemen Lomba</span>
                 <i class="fa-solid fa-chevron-down submenu-indicator" aria-hidden="true"></i>
             </summary>
             <div class="admin-sidebar-submenu">
                 <a href="../sesi/index.php">
-                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Sesi
+                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span class="admin-sidebar-label">Sesi</span>
                 </a>
                 <a href="../bracket/index.php">
-                    <i class="fa-solid fa-sitemap" aria-hidden="true"></i>Bagan
+                    <i class="fa-solid fa-sitemap" aria-hidden="true"></i><span class="admin-sidebar-label">Bagan</span>
                 </a>
             </div>
         </details>
         <a href="logout.php">
-            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>Logout
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span class="admin-sidebar-label">Logout</span>
         </a>
     </nav>
 </aside>

@@ -2,51 +2,78 @@
 $currentPage = basename($_SERVER["PHP_SELF"]);
 $currentFolder = basename(dirname($_SERVER["PHP_SELF"]));
 $isLombaPage = in_array($currentFolder, ["sesi", "bracket"], true);
+$isJudgeOnly = !isset($_SESSION["admin"]) && isset($_SESSION["judge_id"]);
 ?>
 
 <aside class="app-sidebar" aria-label="Navigasi utama">
-    <a class="app-sidebar-brand" href="../admin/dashboard.php">
-        <span>Robotic Competition</span>
-    </a>
-
-    <nav class="app-sidebar-nav">
-        <a class="<?= $currentFolder === "admin" && $currentPage === "dashboard.php" ? "active" : "" ?>" href="../admin/dashboard.php">
-            <i class="fa-solid fa-house" aria-hidden="true"></i>Dashboard
-        </a>
-        <a class="<?= $currentFolder === "admin" && $currentPage === "judges.php" ? "active" : "" ?>" href="../admin/judges.php">
-            <i class="fa-solid fa-users-gear" aria-hidden="true"></i>Manajemen Juri
-        </a>
-        <a class="<?= $currentFolder === "peserta" ? "active" : "" ?>" href="../peserta/index.php">
-            <i class="fa-solid fa-users" aria-hidden="true"></i>Peserta
-        </a>
-        <a class="<?= $currentFolder === "admin" && $currentPage === "categories.php" ? "active" : "" ?>" href="../admin/categories.php">
-            <i class="fa-solid fa-shapes" aria-hidden="true"></i>Kategori Lomba
+    <?php if ($isJudgeOnly): ?>
+        <a class="app-sidebar-brand" href="../juri/dashboard.php">
+            <span class="app-sidebar-label">Robotic Competition</span>
         </a>
 
-        <details class="app-sidebar-group" <?= $isLombaPage ? "open" : "" ?>>
-            <summary>
-                <i class="fa-solid fa-trophy" aria-hidden="true"></i>
-                <span>Manajemen Lomba</span>
-                <i class="fa-solid fa-chevron-down app-sidebar-chevron" aria-hidden="true"></i>
-            </summary>
-            <div class="app-sidebar-submenu">
-                <a class="<?= $currentFolder === "sesi" ? "active" : "" ?>" href="../sesi/index.php">
-                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Sesi
-                </a>
-                <a class="<?= $currentFolder === "bracket" ? "active" : "" ?>" href="../bracket/index.php">
-                    <i class="fa-solid fa-sitemap" aria-hidden="true"></i>Bagan
-                </a>
-            </div>
-        </details>
-    </nav>
+        <nav class="app-sidebar-nav">
+            <a class="<?= $currentFolder === "juri" && $currentPage === "dashboard.php" ? "active" : "" ?>" href="../juri/dashboard.php">
+                <i class="fa-solid fa-gauge-high" aria-hidden="true"></i><span class="app-sidebar-label">Dashboard Juri</span>
+            </a>
+            <a class="<?= $currentFolder === "sesi" ? "active" : "" ?>" href="../sesi/index.php">
+                <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i><span class="app-sidebar-label">Input Skor Sesi</span>
+            </a>
+            <a class="<?= $currentFolder === "bracket" ? "active" : "" ?>" href="../bracket/index.php">
+                <i class="fa-solid fa-sitemap" aria-hidden="true"></i><span class="app-sidebar-label">Input Skor Bagan</span>
+            </a>
+        </nav>
 
-    <div class="app-sidebar-user">
-        <i class="fa-solid fa-user-astronaut" aria-hidden="true"></i>
-        <span><?= htmlspecialchars($_SESSION["admin_name"] ?? "Admin", ENT_QUOTES, "UTF-8") ?></span>
-    </div>
-    <a class="app-sidebar-logout" href="../admin/logout.php" onclick="return confirm('Apakah Anda yakin ingin logout dari sistem Robotic Competition?')">
-        <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>Logout
-    </a>
+        <div class="app-sidebar-user">
+            <i class="fa-solid fa-gavel" aria-hidden="true"></i>
+            <span class="app-sidebar-label"><?= htmlspecialchars($_SESSION["judge_name"] ?? "Juri", ENT_QUOTES, "UTF-8") ?></span>
+        </div>
+        <a class="app-sidebar-logout" href="../juri/logout.php" onclick="return confirm('Apakah Anda yakin ingin keluar dari akun Juri?')">
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span class="app-sidebar-label">Logout</span>
+        </a>
+    <?php else: ?>
+        <a class="app-sidebar-brand" href="../admin/dashboard.php">
+            <span class="app-sidebar-label">Robotic Competition</span>
+        </a>
+
+        <nav class="app-sidebar-nav">
+            <a class="<?= $currentFolder === "admin" && $currentPage === "dashboard.php" ? "active" : "" ?>" href="../admin/dashboard.php">
+                <i class="fa-solid fa-house" aria-hidden="true"></i><span class="app-sidebar-label">Dashboard</span>
+            </a>
+            <a class="<?= $currentFolder === "admin" && $currentPage === "judges.php" ? "active" : "" ?>" href="../admin/judges.php">
+                <i class="fa-solid fa-users-gear" aria-hidden="true"></i><span class="app-sidebar-label">Manajemen Juri</span>
+            </a>
+            <a class="<?= $currentFolder === "peserta" ? "active" : "" ?>" href="../peserta/index.php">
+                <i class="fa-solid fa-users" aria-hidden="true"></i><span class="app-sidebar-label">Peserta</span>
+            </a>
+            <a class="<?= $currentFolder === "admin" && $currentPage === "categories.php" ? "active" : "" ?>" href="../admin/categories.php">
+                <i class="fa-solid fa-shapes" aria-hidden="true"></i><span class="app-sidebar-label">Kategori Lomba</span>
+            </a>
+
+            <details class="app-sidebar-group" <?= $isLombaPage ? "open" : "" ?>>
+                <summary>
+                    <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                    <span class="app-sidebar-label">Manajemen Lomba</span>
+                    <i class="fa-solid fa-chevron-down app-sidebar-chevron" aria-hidden="true"></i>
+                </summary>
+                <div class="app-sidebar-submenu">
+                    <a class="<?= $currentFolder === "sesi" ? "active" : "" ?>" href="../sesi/index.php">
+                        <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span class="app-sidebar-label">Sesi</span>
+                    </a>
+                    <a class="<?= $currentFolder === "bracket" ? "active" : "" ?>" href="../bracket/index.php">
+                        <i class="fa-solid fa-sitemap" aria-hidden="true"></i><span class="app-sidebar-label">Bagan</span>
+                    </a>
+                </div>
+            </details>
+        </nav>
+
+        <div class="app-sidebar-user">
+            <i class="fa-solid fa-user-astronaut" aria-hidden="true"></i>
+            <span class="app-sidebar-label"><?= htmlspecialchars($_SESSION["admin_name"] ?? "Admin", ENT_QUOTES, "UTF-8") ?></span>
+        </div>
+        <a class="app-sidebar-logout" href="../admin/logout.php" onclick="return confirm('Apakah Anda yakin ingin logout dari sistem Robotic Competition?')">
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span class="app-sidebar-label">Logout</span>
+        </a>
+    <?php endif; ?>
 </aside>
 
 <style>
@@ -189,61 +216,49 @@ body {
     color: #ffb0b0;
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 850px) {
     body {
-        padding-left: 0;
+        padding-left: 75px;
     }
 
     .app-sidebar {
-        position: relative;
-        inset: auto;
-        width: 100%;
-        max-height: none;
-        padding: 12px 14px;
-    }
-
-    .app-sidebar::after {
-        top: auto;
-        right: 0;
-        bottom: 0;
-        width: 100%;
-        height: 2px;
+        width: 75px;
+        padding: 20px 8px;
     }
 
     .app-sidebar-brand {
-        margin-bottom: 8px;
-        font-size: 16px;
-    }
-
-    .app-sidebar-nav {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
+        display: none;
     }
 
     .app-sidebar-nav > a,
-    .app-sidebar-group {
-        flex: 1 1 145px;
-    }
-
-    .app-sidebar-nav > a,
-    .app-sidebar-group summary {
+    .app-sidebar-group summary,
+    .app-sidebar-submenu a,
+    .app-sidebar-logout {
         justify-content: center;
-        min-height: 38px;
-        padding: 8px 9px;
-        font-size: 11px;
+        gap: 0;
+        padding: 12px 8px;
     }
 
-    .app-sidebar-group summary .app-sidebar-chevron {
-        margin-left: 0;
+    .app-sidebar-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .app-sidebar-group .app-sidebar-chevron {
+        display: none;
     }
 
     .app-sidebar-submenu {
-        margin-left: 0;
-    }
-
-    .app-sidebar-submenu a {
-        justify-content: flex-start;
+        margin: 4px 0;
+        padding-left: 0;
+        border-left: 0;
     }
 
     .app-sidebar-user {
@@ -251,12 +266,7 @@ body {
     }
 
     .app-sidebar-logout {
-        position: absolute;
-        top: 13px;
-        right: 14px;
-        min-height: 34px;
-        padding: 7px 10px;
-        font-size: 11px;
+        margin-top: auto;
     }
 }
 </style>

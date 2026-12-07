@@ -159,10 +159,14 @@ $result = $conn->query("
             z-index: 10;
             width: 250px;
             min-height: 100vh;
+            top: 0;
+            bottom: 0;
+            left: 0;
             background: linear-gradient(165deg, #061a33, #0b3e70);
             color: white;
             position: fixed;
             padding: 26px 18px;
+            overflow-y: auto;
             box-shadow: 8px 0 30px rgba(6,26,51,.10);
         }
 
@@ -362,51 +366,41 @@ $result = $conn->query("
             border-radius: 12px;
         }
 
-        @media(max-width: 768px) {
+        @media(max-width: 850px) {
             .sidebar {
-                position: sticky;
-                top: 0;
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                width: 100%;
-                min-height: auto;
-                padding: 12px 16px;
-            }
-
-            .sidebar::after {
-                top: auto;
-                bottom: 0;
-                width: 100%;
-                height: 2px;
+                width: 75px;
+                padding: 20px 8px;
             }
 
             .sidebar h4 {
-                width: 100%;
-                margin: 0 0 4px;
-                font-size: 16px;
-            }
-
-            .sidebar h4 i {
-                width: 32px;
-                height: 32px;
+                display: none;
             }
 
             .sidebar a {
-                flex: 1 1 auto;
                 justify-content: center;
-                margin: 0;
-                padding: 9px 10px;
-                font-size: 11px;
+                gap: 0;
+                padding: 12px 8px;
             }
 
-            .sidebar a.active {
-                box-shadow: inset 0 -2px #e0b750;
+            .sidebar-label {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                padding: 0;
+                margin: -1px;
+                overflow: hidden;
+                clip: rect(0, 0, 0, 0);
+                white-space: nowrap;
+                border: 0;
+            }
+
+            .sidebar a i {
+                margin-right: 0 !important;
             }
 
             .main-content {
-                margin-left: 0;
+                margin-left: 75px;
+                min-width: 0;
                 padding: 25px 16px;
             }
 
@@ -421,12 +415,6 @@ $result = $conn->query("
         }
 
         @media(max-width: 480px) {
-            .sidebar a {
-                gap: 3px;
-                padding: 8px 5px;
-                font-size: 10px;
-            }
-
             .main-content > .d-flex {
                 flex-direction: column;
             }
@@ -448,23 +436,23 @@ $result = $conn->query("
     </h4>
 
     <a href="dashboard.php">
-        <i class="fa-solid fa-house me-2"></i>
-        Dashboard
+        <i class="fa-solid fa-house" aria-hidden="true"></i>
+        <span class="sidebar-label">Dashboard</span>
     </a>
 
     <a href="judges.php" class="active">
-        <i class="fa-solid fa-users me-2"></i>
-        Manajemen Juri
+        <i class="fa-solid fa-users" aria-hidden="true"></i>
+        <span class="sidebar-label">Manajemen Juri</span>
     </a>
 
     <a href="categories.php">
-        <i class="fa-solid fa-shapes me-2"></i>
-        Kategori Lomba
+        <i class="fa-solid fa-shapes" aria-hidden="true"></i>
+        <span class="sidebar-label">Kategori Lomba</span>
     </a>
 
     <a href="logout.php">
-        <i class="fa-solid fa-right-from-bracket me-2"></i>
-        Logout
+        <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+        <span class="sidebar-label">Logout</span>
     </a>
 
 </div>

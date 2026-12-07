@@ -404,6 +404,34 @@ sort($distinctCategories);
             z-index: 1;
         }
 
+        .hero-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1.5fr) minmax(240px, .7fr);
+            align-items: center;
+            gap: clamp(24px, 4vw, 48px);
+        }
+
+        .hero-copy-content {
+            grid-column: 1;
+            grid-row: 1;
+            min-width: 0;
+        }
+
+        .hero-artwork {
+            display: grid;
+            grid-column: 2;
+            grid-row: 1;
+            place-items: center;
+            min-width: 0;
+        }
+
+        .hero-artwork img {
+            display: block;
+            width: min(100%, 440px);
+            height: auto;
+            filter: drop-shadow(0 24px 42px rgba(0,0,0,.24));
+        }
+
         .eyebrow {
             display: inline-flex;
             align-items: center;
@@ -419,7 +447,7 @@ sort($distinctCategories);
         .hero h1 {
             max-width: 760px;
             margin-bottom: 18px;
-            font-size: clamp(38px, 6vw, 66px);
+            font-size: clamp(38px, 5vw, 60px);
             font-weight: 850;
             letter-spacing: -.045em;
             line-height: 1.04;
@@ -994,6 +1022,25 @@ sort($distinctCategories);
         }
 
         @media (max-width: 767.98px) {
+            .hero-layout {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 12px;
+            }
+
+            .hero-artwork {
+                grid-column: 1;
+                grid-row: 1;
+            }
+
+            .hero-artwork img {
+                width: min(100%, 300px);
+            }
+
+            .hero-copy-content {
+                grid-column: 1;
+                grid-row: 2;
+            }
+
             .score-grid {
                 grid-template-columns: 1fr;
             }
@@ -1021,6 +1068,10 @@ sort($distinctCategories);
         }
 
         @media (max-width: 420px) {
+            .hero-artwork img {
+                width: min(72vw, 260px);
+            }
+
             .score-toolbar {
                 align-items: flex-start;
                 flex-direction: column;
@@ -1086,20 +1137,27 @@ sort($distinctCategories);
     <main>
         <section class="hero">
             <div class="container hero-content">
-                <span class="eyebrow"><i class="fa-solid fa-microchip" aria-hidden="true"></i>Robotic Competition</span>
-                <h1>Ruang bagi ide,<br><span>robot, dan inovasi.</span></h1>
-                <p class="hero-copy">
-                    Ikuti informasi kompetisi robotika dan pantau perkembangan skor pertandingan dari satu halaman.
-                    Mengusung semangat GreenTech &amp; AI Innovation.
-                </p>
-                <div class="hero-actions">
-                    <a class="btn-gold" href="#live-score"><i class="fa-solid fa-tower-broadcast me-2" aria-hidden="true"></i>Lihat Live Score</a>
-                    <a class="btn-glass" href="#kategori">Jelajahi Kategori</a>
-                </div>
-                <div class="hero-stats" aria-label="Informasi kompetisi">
-                    <div class="hero-stat"><strong>2026</strong><span>Edisi kompetisi</span></div>
-                    <div class="hero-stat"><strong id="heroMatchCount"><?= $totalMatchesCount ?></strong><span>Total pertandingan</span></div>
-                    <div class="hero-stat"><strong id="heroScoredCount"><?= $scoredCount ?></strong><span>Skor diinput</span></div>
+                <div class="hero-layout">
+                    <div class="hero-copy-content">
+                        <span class="eyebrow"><i class="fa-solid fa-microchip" aria-hidden="true"></i>Robotic Competition</span>
+                        <h1>Ruang bagi ide,<br><span>robot, dan inovasi.</span></h1>
+                        <p class="hero-copy">
+                            Ikuti informasi kompetisi robotika dan pantau perkembangan skor pertandingan dari satu halaman.
+                            Mengusung semangat GreenTech &amp; AI Innovation.
+                        </p>
+                        <div class="hero-actions">
+                            <a class="btn-gold" href="#live-score"><i class="fa-solid fa-tower-broadcast me-2" aria-hidden="true"></i>Lihat Live Score</a>
+                            <a class="btn-glass" href="#kategori">Jelajahi Kategori</a>
+                        </div>
+                        <div class="hero-stats" aria-label="Informasi kompetisi">
+                            <div class="hero-stat"><strong>2026</strong><span>Edisi kompetisi</span></div>
+                            <div class="hero-stat"><strong id="heroMatchCount"><?= $totalMatchesCount ?></strong><span>Total pertandingan</span></div>
+                            <div class="hero-stat"><strong id="heroScoredCount"><?= $scoredCount ?></strong><span>Skor diinput</span></div>
+                        </div>
+                    </div>
+                    <figure class="hero-artwork mb-0">
+                        <img src="assets/img/robot-hero.svg" alt="Ilustrasi robot biru dengan detail sirkuit untuk kompetisi robotika" width="480" height="480">
+                    </figure>
                 </div>
             </div>
         </section>

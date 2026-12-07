@@ -7,7 +7,7 @@
  * ==========================================================
  */
 
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/judge_or_admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/helper.php';
@@ -108,6 +108,9 @@ if (!empty($_POST['save_schedule'])) {
 }
 
 if (!empty($_POST['set_live'])) {
+    if (!canInputScores()) {
+        redirectBack($returnPage, 'judge_only', $groupName);
+    }
     $liveSource = $_POST['match_source'] ?? '';
     if (!in_array($liveSource, ['group', 'knockout'], true)) {
         redirectBack($returnPage, 'invalid_id', $groupName);
@@ -147,6 +150,10 @@ if (!empty($_POST['set_live'])) {
         saveMatchStartTime($conn, $liveSource, $kategori, $id, $waktuMulai);
     }
     redirectBack($returnPage, 'live_updated', $groupName);
+}
+
+if (!canInputScores()) {
+    redirectBack($returnPage, 'judge_only', $groupName);
 }
 
 if ($score1 < 0 || $score2 < 0) {

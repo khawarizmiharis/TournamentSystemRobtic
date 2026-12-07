@@ -3,10 +3,13 @@
 // BRACKET / INDEX.PHP - MANAJEMEN KATEGORI & DASHBOARD BAGAN
 // ============================================================
 
-require "../includes/auth.php";
+require "../includes/judge_or_admin_auth.php";
 require "../config/database.php";
 require_once __DIR__ . "/../includes/match_schedule.php";
 require_once __DIR__ . "/helper.php";
+
+$isAdmin = canManageCompetition();
+$isJudge = canInputScores();
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -44,6 +47,10 @@ if (isset($_GET['msg'])) {
 // PROSES CRUD KATEGORI BAGAN (POST)
 // ============================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!$isAdmin) {
+        http_response_code(403);
+        die('Hanya Admin yang dapat mengelola kategori bagan.');
+    }
     if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
         die('Permintaan tidak valid (CSRF token mismatch).');
     }
@@ -651,6 +658,136 @@ body {
     border-top: 1px solid var(--src-border);
 }
 
+.modal-add-category {
+    max-width: 640px;
+}
+
+.modal-add-category .modal-src {
+    border-radius: 16px;
+}
+
+.modal-add-category .modal-header {
+    align-items: flex-start;
+    padding: 20px 24px;
+    background: #fff;
+    color: var(--src-navy);
+    border-bottom: 1px solid var(--src-border);
+}
+
+.modal-add-category .modal-title {
+    font-size: 18px;
+    font-weight: 750;
+}
+
+.modal-add-category .modal-subtitle {
+    margin: 4px 0 0;
+    color: var(--src-muted);
+    font-size: 13px;
+}
+
+.modal-add-category .modal-body {
+    padding: 22px 24px;
+}
+
+.modal-add-category .form-label,
+.modal-add-category .bracket-mode-legend {
+    color: var(--src-navy);
+    font-size: 13px;
+    font-weight: 650;
+    margin-bottom: 7px;
+}
+
+.modal-add-category .form-control,
+.modal-add-category .form-select {
+    min-height: 42px;
+    background-color: #fff;
+    color: var(--src-text);
+    border-color: #d7e0eb;
+    border-radius: 8px;
+}
+
+.modal-add-category .form-control:focus,
+.modal-add-category .form-select:focus {
+    background-color: #fff;
+    color: var(--src-text);
+    border-color: var(--src-blue2);
+    box-shadow: 0 0 0 .2rem rgba(22,119,200,.14);
+}
+
+.bracket-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.bracket-mode-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.bracket-mode-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    height: 100%;
+    min-height: 102px;
+    padding: 12px;
+    border: 1px solid var(--src-border);
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.bracket-mode-card strong {
+    color: var(--src-navy);
+    font-size: 13px;
+}
+
+.bracket-mode-card span {
+    color: var(--src-muted);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.bracket-mode-input:checked + .bracket-mode-card {
+    border-color: var(--src-blue2);
+    background: #f2f7fc;
+    box-shadow: inset 0 0 0 1px var(--src-blue2);
+}
+
+.bracket-mode-input:focus-visible + .bracket-mode-card {
+    outline: 3px solid rgba(22,119,200,.25);
+    outline-offset: 2px;
+}
+
+.category-advanced-settings {
+    padding-top: 15px;
+    border-top: 1px solid var(--src-border);
+}
+
+.category-advanced-settings summary {
+    width: fit-content;
+    color: var(--src-blue);
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.category-advanced-settings[open] summary {
+    margin-bottom: 14px;
+}
+
+.category-advanced-settings .form-text {
+    color: var(--src-muted);
+}
+
+.modal-add-category .modal-footer {
+    padding: 14px 24px;
+}
+
 .modal-edit-category {
     max-width: 640px;
 }
@@ -753,6 +890,24 @@ body {
     }
 }
 
+@media (max-width: 575.98px) {
+    .modal-add-category .modal-header,
+    .modal-add-category .modal-body,
+    .modal-add-category .modal-footer {
+        padding-left: 18px;
+        padding-right: 18px;
+    }
+
+    .bracket-mode-grid {
+        grid-template-columns: 1fr;
+        gap: 7px;
+    }
+
+    .bracket-mode-card {
+        min-height: 0;
+    }
+}
+
 @media (max-width: 400px) {
     .btn-greentech-primary,
     .btn-outline-greentech-primary,
@@ -786,15 +941,21 @@ body {
                     ROBOTIC COMPETITION &middot; SISTEM BAGAN
                 </div>
                 <h2>
-                    Dashboard <span>Bracket</span>
+                    <?= $isJudge && !$isAdmin ? 'Penilaian <span>Bagan Pertandingan</span>' : 'Dashboard <span>Bracket</span>' ?>
                 </h2>
-                <p>Kelola kategori bagan pertandingan grup dan knockout beserta peserta untuk setiap kompetisi.</p>
+                <p>
+                    <?= $isJudge && !$isAdmin
+                        ? 'Pilih kategori bagan untuk menginput dan memperbarui skor pertandingan.'
+                        : 'Kelola kategori bagan, peserta, konfirmasi, dan pantau hasil (penginputan skor dilakukan oleh Juri).' ?>
+                </p>
             </div>
+            <?php if ($isAdmin): ?>
             <div class="d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-greentech-accent px-4 py-2" data-bs-toggle="modal" data-bs-target="#modalTambahKategori">
                     <i class="fa-solid fa-plus me-1"></i> Tambah Kategori Bagan
                 </button>
             </div>
+            <?php endif; ?>
         </div>
 
         <div class="bracket-stats">
@@ -868,6 +1029,7 @@ body {
                         </div>
                     </div>
 
+                    <?php if ($isAdmin): ?>
                     <div class="d-flex align-items-center gap-1 flex-shrink-0">
                         <button type="button"
                                 class="btn btn-outline-primary btn-cat-action btn-cat-edit btn-edit-cat"
@@ -893,6 +1055,7 @@ body {
                             <i class="fa-solid fa-trash"></i>
                         </button>
                     </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="card-body">
@@ -905,7 +1068,7 @@ body {
                               title="<?= $groupState['confirmed'] ? 'Bagan grup dikonfirmasi' : ($groupState['has_matches'] ? 'Draf grup' : 'Menunggu peserta') ?>">
                             <?= $groupState['confirmed'] ? 'Dikonfirmasi' : ($groupState['has_matches'] ? 'Draf' : 'Menunggu peserta') ?>
                         </span>
-                        <?php if ($groupState['has_state'] && $groupState['has_matches'] && !$groupState['confirmed']): ?>
+                        <?php if ($isAdmin && $groupState['has_state'] && $groupState['has_matches'] && !$groupState['confirmed']): ?>
                             <form method="POST" class="category-phase-form">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
                                 <input type="hidden" name="action" value="confirm_bracket">
@@ -925,7 +1088,7 @@ body {
                               title="<?= $knockoutState['confirmed'] ? 'Bagan knockout dikonfirmasi' : ($knockoutState['has_matches'] ? 'Draf knockout' : 'Menunggu fase grup/peserta') ?>">
                             <?= $knockoutState['confirmed'] ? 'Dikonfirmasi' : ($knockoutState['has_matches'] ? 'Draf' : 'Menunggu peserta') ?>
                         </span>
-                        <?php if ($knockoutState['has_state'] && $knockoutState['has_matches'] && !$knockoutState['confirmed']): ?>
+                        <?php if ($isAdmin && $knockoutState['has_state'] && $knockoutState['has_matches'] && !$knockoutState['confirmed']): ?>
                             <form method="POST" class="category-phase-form">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
                                 <input type="hidden" name="action" value="confirm_bracket">
@@ -949,54 +1112,75 @@ body {
 <!-- ======================================================
      MODAL TAMBAH KATEGORI BAGAN
 ====================================================== -->
-<div class="modal fade" id="modalTambahKategori" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade" id="modalTambahKategori" tabindex="-1" aria-labelledby="modalTambahKategoriLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-add-category">
         <form method="POST" class="modal-content modal-src">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="action" value="create">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold">
-                    <i class="fa-solid fa-plus-circle me-2"></i>Tambah Kategori Bagan
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div>
+                    <h5 class="modal-title mb-0" id="modalTambahKategoriLabel">Tambah Kategori Bagan</h5>
+                    <p class="modal-subtitle">Isi nama kategori dan pilih format pertandingannya.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
-            <div class="modal-body p-4">
+            <div class="modal-body">
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Nama Kategori <span class="text-danger">*</span></label>
-                    <input type="text" name="nama" class="form-control" placeholder="Contoh: Sumo 2 Kg Open" required>
+                    <label for="add-cat-nama" class="form-label">Nama Kategori <span class="text-danger">*</span></label>
+                    <input type="text" name="nama" id="add-cat-nama" class="form-control" placeholder="Contoh: Sumo 2 Kg Open" required>
+                    <div class="form-text">Nama ini akan digunakan pada daftar pertandingan.</div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label fw-semibold">Slug (Opsional)</label>
-                    <input type="text" name="slug" class="form-control" placeholder="Otomatis dari nama jika dikosongkan">
-                </div>
-                <div class="row g-3 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label fw-semibold">Sistem Bagan</label>
-                        <select name="bracket_mode" class="form-select">
-                            <option value="knockout">Knockout Saja</option>
-                            <option value="group">Group Saja</option>
-                            <option value="group_knockout">Group + Knockout</option>
-                        </select>
+                <fieldset class="mb-3">
+                    <legend class="bracket-mode-legend">Sistem Bagan</legend>
+                    <div class="bracket-mode-grid">
+                        <div>
+                            <input class="bracket-mode-input" type="radio" name="bracket_mode" id="add-mode-knockout" value="knockout" checked>
+                            <label class="bracket-mode-card" for="add-mode-knockout">
+                                <strong>Knockout</strong>
+                                <span>Peserta yang kalah langsung gugur.</span>
+                            </label>
+                        </div>
+                        <div>
+                            <input class="bracket-mode-input" type="radio" name="bracket_mode" id="add-mode-group" value="group">
+                            <label class="bracket-mode-card" for="add-mode-group">
+                                <strong>Grup</strong>
+                                <span>Peserta bertanding di dalam grup.</span>
+                            </label>
+                        </div>
+                        <div>
+                            <input class="bracket-mode-input" type="radio" name="bracket_mode" id="add-mode-group-knockout" value="group_knockout">
+                            <label class="bracket-mode-card" for="add-mode-group-knockout">
+                                <strong>Grup + Knockout</strong>
+                                <span>Fase grup dilanjutkan babak gugur.</span>
+                            </label>
+                        </div>
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label fw-semibold">Icon</label>
-                        <select name="icon" class="form-select">
-                            <?php foreach ($iconChoices as $val => $label): ?>
-                                <option value="<?= htmlspecialchars($val, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                </fieldset>
+                <details class="category-advanced-settings">
+                    <summary>Pengaturan opsional</summary>
+                    <div class="mb-3">
+                        <label for="add-cat-slug" class="form-label">Slug</label>
+                        <input type="text" name="slug" id="add-cat-slug" class="form-control" placeholder="Otomatis dari nama jika dikosongkan">
                     </div>
-                </div>
-                <div class="mb-0">
-                    <label class="form-label fw-semibold">Deskripsi Singkat</label>
-                    <textarea name="deskripsi" class="form-control" rows="2" placeholder="Keterangan kategori lomba (opsional)"></textarea>
-                </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="add-cat-icon" class="form-label">Ikon</label>
+                            <select name="icon" id="add-cat-icon" class="form-select">
+                                <?php foreach ($iconChoices as $val => $label): ?>
+                                    <option value="<?= htmlspecialchars($val, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="add-cat-description" class="form-label">Deskripsi Singkat</label>
+                            <textarea name="deskripsi" id="add-cat-description" class="form-control" rows="2" placeholder="Opsional"></textarea>
+                        </div>
+                    </div>
+                </details>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
-                <button type="submit" class="btn btn-greentech-primary px-4">
-                    <i class="fa-solid fa-save me-1"></i> Simpan Kategori
-                </button>
+                <button type="submit" class="btn btn-greentech-primary px-4">Simpan Kategori</button>
             </div>
         </form>
     </div>

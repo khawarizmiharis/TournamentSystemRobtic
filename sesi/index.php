@@ -3,11 +3,14 @@
 // SESI / INDEX.PHP - GREENTECH & AI COMPETITION THEME
 // ============================================================
 
-require "../includes/auth.php";
+require "../includes/judge_or_admin_auth.php";
 require "../config/database.php";
 require_once "../bracket/helper.php";
 require_once "../includes/match_schedule.php";
 require_once "../includes/session_scheduler.php";
+
+$canScore = canInputScores();
+$isAdmin  = canManageCompetition();
 
 $title = "Sesi Pertandingan";
 $kategori = $_GET['kategori'] ?? '';
@@ -135,6 +138,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
     $action       = $_POST['action'] ?? '';
 
     if ($action === 'auto_randomize_schedule') {
+        if (!$isAdmin) {
+            http_response_code(403);
+            exit('Hanya Admin yang dapat mengatur jadwal sesi.');
+        }
         $startTime     = trim($_POST['start_time'] ?? '08:00');
         $slotMinutes   = (int) ($_POST['slot_duration_minutes'] ?? 15);
         $breakMinutes  = (int) ($_POST['break_minutes'] ?? 5);
@@ -166,6 +173,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
     if ($waktuMulai !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $waktuMulai)) {
         http_response_code(400);
         exit("Format waktu harus HH:MM.");
+    }
+
+    // Semua aksi penginputan & pembaruan skor hanya untuk Juri
+    $scoringActions = [
+        'update_fastbuilding',
+        'update_line_follower',
+        'update_innovative',
+        'update_creative',
+        'update_coding_scratch',
+        'update_match',
+    ];
+    if (in_array($action, $scoringActions, true) && !$canScore) {
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=judge_only");
+        exit;
     }
 
     // --------------------------------------------------------
@@ -659,6 +680,7 @@ body{background:var(--src-bg);color:var(--src-text);}
             </div>
             <div class="action-buttons-group d-flex flex-wrap gap-2">
 
+                <?php if ($isAdmin): ?>
                 <!-- ACAK & JADWALKAN SESI OTOMATIS -->
                 <button
                     type="button"
@@ -680,6 +702,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                     <i class="fas fa-file-import me-1"></i>
                     Import
                 </button>
+                <?php endif; ?>
 
                 <!-- EXPORT EXCEL -->
                 <a
@@ -721,6 +744,19 @@ body{background:var(--src-bg);color:var(--src-text);}
                 <?= (int) ($_GET['total'] ?? 0) ?> peserta telah diacak dan dibagi ke dalam
                 <strong><?= (int) ($_GET['sessions'] ?? 0) ?> sesi</strong> beserta jadwal waktunya secara otomatis.
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (($_GET['status'] ?? '') === 'judge_only'): ?>
+            <div class="alert alert-warning alert-dismissible fade show shadow-sm">
+                <i class="fas fa-gavel me-2"></i>
+                Penginputan dan pembaruan skor pertandingan hanya dapat dilakukan oleh <strong>Juri</strong> melalui Dashboard Juri.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!$canScore): ?>
+            <div class="alert alert-info border-0 shadow-sm mb-3">
+                <i class="fas fa-eye me-2"></i>
+                <strong>Mode Pemantauan Admin:</strong> Anda dapat mengelola jadwal sesi, peserta, dan memantau hasil. Penginputan skor dilakukan oleh Juri melalui Dashboard Juri.
             </div>
         <?php endif; ?>
 
@@ -1979,6 +2015,15 @@ body{background:var(--src-bg);color:var(--src-text);}
                 document.getElementById('match_hasil').value = this.dataset.hasil;
             });
         });
+
+        <?php if (!$canScore): ?>
+        document.querySelectorAll('.inline-score-input:not([data-field="waktu_mulai"])').forEach(function(el) {
+            el.setAttribute('disabled', 'disabled');
+        });
+        document.querySelectorAll('.btn-save-inline, .btn-edit-match').forEach(function(btn) {
+            btn.classList.add('d-none');
+        });
+        <?php endif; ?>
 
     });
 </script>

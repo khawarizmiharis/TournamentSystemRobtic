@@ -3,10 +3,13 @@
 // BRACKET / KNOCKOUT_VIEW.PHP - HALAMAN KNOCKOUT DINAMIS
 // ============================================================
 
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/judge_or_admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/helper.php';
+
+$canScore = canInputScores();
+$isAdmin  = canManageCompetition();
 
 $slug = trim($_GET['slug'] ?? '');
 $config = $slug !== '' ? getKategoriConfig($slug, $conn) : null;
@@ -25,6 +28,10 @@ ensureBracketParticipantTable($conn, $tablePeserta, $kategori);
 startDueScheduledBracketMatches($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!$isAdmin) {
+        http_response_code(403);
+        die('Hanya Admin yang dapat mengelola peserta.');
+    }
     $localAction = $_POST['local_action'] ?? '';
     if ($localAction === 'add_participant') {
         $namaPeserta = trim($_POST['nama_peserta'] ?? '');
@@ -91,21 +98,12 @@ $pesertaList = getPeserta($conn, $tablePeserta);
 $bracketState = getBracketPhaseState($conn, $config, 'knockout');
 
 $rounds = [];
-$hasScheduleTable = isBaseTableExists($conn, 'match_schedule_times');
-$sqlKo = $hasScheduleTable
-    ? "SELECT km.*, t1.nama_peserta AS team1, t2.nama_peserta AS team2, TIME_FORMAT(mt.waktu_mulai, '%H:%i') AS waktu_mulai
-       FROM knockout_matches km
-       LEFT JOIN `{$tablePeserta}` t1 ON t1.id = km.team1_id
-       LEFT JOIN `{$tablePeserta}` t2 ON t2.id = km.team2_id
-       LEFT JOIN match_schedule_times mt ON mt.source = 'knockout' AND mt.category_key = km.kategori AND mt.match_id = km.id
-       WHERE km.kategori = ?
-       ORDER BY km.round_no ASC, km.match_no ASC, km.id ASC"
-    : "SELECT km.*, t1.nama_peserta AS team1, t2.nama_peserta AS team2, '' AS waktu_mulai
-       FROM knockout_matches km
-       LEFT JOIN `{$tablePeserta}` t1 ON t1.id = km.team1_id
-       LEFT JOIN `{$tablePeserta}` t2 ON t2.id = km.team2_id
-       WHERE km.kategori = ?
-       ORDER BY km.round_no ASC, km.match_no ASC, km.id ASC";
+$sqlKo = "SELECT km.*, t1.nama_peserta AS team1, t2.nama_peserta AS team2
+          FROM knockout_matches km
+          LEFT JOIN `{$tablePeserta}` t1 ON t1.id = km.team1_id
+          LEFT JOIN `{$tablePeserta}` t2 ON t2.id = km.team2_id
+          WHERE km.kategori = ?
+          ORDER BY km.round_no ASC, km.match_no ASC, km.id ASC";
 
 if (isBaseTableExists($conn, 'knockout_matches')) {
     $stmtK = $conn->prepare($sqlKo);
@@ -134,6 +132,18 @@ foreach ($rounds as $roundMatches) {
 }
 $bracketLocked = bracketPhaseHasStarted($conn, 'knockout_matches', $kategori)
     || ($mode === 'group_knockout' && bracketPhaseHasStarted($conn, 'group_matches', $kategori));
+$lastRoundMatches = $rounds ? end($rounds) : [];
+$championName = null;
+if (count($lastRoundMatches) === 1) {
+    $finalMatch = $lastRoundMatches[0];
+    if (!empty($finalMatch['winner_id'])) {
+        if ((int) $finalMatch['winner_id'] === (int) ($finalMatch['team1_id'] ?? 0)) {
+            $championName = $finalMatch['team1'] ?? null;
+        } elseif ((int) $finalMatch['winner_id'] === (int) ($finalMatch['team2_id'] ?? 0)) {
+            $championName = $finalMatch['team2'] ?? null;
+        }
+    }
+}
 ?>
 
 <style>
@@ -237,40 +247,100 @@ body { background: #f4f7fb; color: #142033; }
 .participant-chip-name { overflow-wrap: anywhere; }
 .participant-chip form { display: inline-flex; margin: 0; }
 .participant-chip .btn { flex: 0 0 auto; }
-.round-nav {
+.knockout-board-toolbar {
     display: flex;
+    justify-content: space-between;
     align-items: center;
-    gap: 8px;
-    overflow-x: auto;
-    padding: 2px 2px 12px;
-    scrollbar-width: thin;
+    gap: 16px;
+    margin: 30px 0 14px;
 }
-.round-nav a {
-    flex: 0 0 auto;
+.knockout-board-eyebrow {
+    color: #0b6d64;
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+.knockout-board-title { margin: 2px 0 0; color: #142033; font-size: 1.15rem; font-weight: 800; }
+.knockout-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
     border: 1px solid #dfe6ef;
     border-radius: 999px;
-    background: #fff;
-    color: #34445a;
-    padding: 8px 13px;
-    font-size: .8rem;
-    font-weight: 700;
-    text-decoration: none;
+    background: #eaf0f3;
 }
-.round-nav a:hover, .round-nav a:focus-visible { background: #eaf3fb; border-color: #b7cde2; color: #0b4f8a; }
+.knockout-mode-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #526174;
+    padding: 8px 14px;
+    font-size: .82rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.knockout-mode-switch button[aria-selected="true"] {
+    background: #00685f;
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(6, 26, 51, .12);
+}
+.knockout-mode-switch button:focus-visible,
+.knockout-round-tabs button:focus-visible { outline: 3px solid rgba(0,104,95,.3); outline-offset: 2px; }
+.knockout-round-tabs {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 12px;
+    padding: 4px;
+    overflow-x: auto;
+    border: 1px solid #dfe6ef;
+    border-radius: 999px;
+    background: #eaf0f3;
+    scrollbar-width: thin;
+}
+.knockout-round-tabs button {
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #526174;
+    padding: 8px 12px;
+    font-size: .76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.knockout-round-tabs button[aria-selected="true"] { background: #fff; color: #142033; box-shadow: 0 1px 4px rgba(6,26,51,.1); }
 .knockout-scroll {
     overflow-x: auto;
     overscroll-behavior-x: contain;
     border: 1px solid #dfe6ef;
-    border-radius: 18px;
-    background: linear-gradient(180deg, #f9fbfd, #f3f6fa);
-    padding: 18px;
+    border-radius: 16px;
+    background: #f0f5f2;
+    padding: 20px;
     scrollbar-width: thin;
 }
-.knockout-board { display: flex; align-items: stretch; gap: 16px; min-width: max-content; }
+.knockout-board { display: flex; align-items: stretch; gap: 0; min-width: max-content; }
 .knockout-round {
-    width: min(310px, calc(100vw - 72px));
+    display: flex;
+    flex: 0 0 285px;
+    flex-direction: column;
+    width: 285px;
     scroll-margin-top: 20px;
 }
+.knockout-connector {
+    display: flex;
+    flex: 0 0 44px;
+    align-items: stretch;
+    padding-top: 64px;
+}
+.knockout-connector svg { display: block; width: 100%; height: 100%; min-height: 180px; overflow: visible; }
+.knockout-connector path { fill: none; stroke: #b9c9c5; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .knockout-round-heading {
     display: flex;
     justify-content: space-between;
@@ -288,11 +358,11 @@ body { background: #f4f7fb; color: #142033; }
     position: relative;
     background: #fff;
     border: 1px solid #dfe6ef;
-    border-radius: 15px;
-    padding: 14px;
-    box-shadow: 0 6px 18px rgba(6,26,51,.05);
+    border-radius: 12px;
+    padding: 13px;
+    box-shadow: 0 3px 12px rgba(6,26,51,.045);
 }
-.ko-match-card.has-winner { border-color: #c8e6d3; }
+.ko-match-card.has-winner { border-color: #b6dcd3; }
 .ko-match-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ko-match-no { color: #718096; font-size: .75rem; font-weight: 750; }
 .ko-team-row {
@@ -301,44 +371,109 @@ body { background: #f4f7fb; color: #142033; }
     justify-content: space-between;
     align-items: center;
     gap: 10px;
-    background: #f8fafc;
-    border: 1px solid #e6edf5;
-    border-radius: 10px;
-    padding: 8px 11px;
+    background: #eef2f0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 10px;
     color: #34445a;
     font-size: .84rem;
 }
 .ko-team-row + .ko-team-row { margin-top: 7px; }
 .ko-team-name { min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
 .ko-team-waiting { color: #8793a3; font-style: italic; font-weight: 500; }
-.ko-team-bye { background: #fffaeb; border-color: #f3e5b7; color: #8a6418; }
+.ko-team-bye { background: #fff6dd; border-color: #f3e5b7; color: #8a6418; }
 .ko-team-winner {
-    background: rgba(22,163,106,.08);
-    border-color: rgba(22,163,106,.35);
+    background: #c2ebe3;
+    border-color: #99cfc4;
+    color: #00201d;
     font-weight: 700;
 }
 .ko-team-row .badge { min-width: 28px; color: #fff; background: var(--bracket-blue) !important; }
-.ko-team-winner .badge { background: #168253 !important; }
-.ko-match-time { margin-top: 9px; color: #718096; font-size: .75rem; }
+.ko-team-winner .badge { background: #00685f !important; }
 .ko-match-edit { border-top: 1px solid #edf1f5; margin-top: 11px; padding-top: 9px; }
+.bracket-page--knockout[data-mode="view"] .ko-match-edit { display: none; }
 .ko-match-edit summary { width: fit-content; color: var(--bracket-blue); cursor: pointer; font-size: .79rem; font-weight: 700; }
 .ko-match-edit[open] summary { margin-bottom: 10px; }
 .ko-score-label { color: #68778b; font-size: .72rem; font-weight: 700; }
 .ko-score-fields { display: flex; align-items: center; gap: 8px; }
 .ko-score-fields input { max-width: 90px; }
 .knockout-hint { display: flex; align-items: center; gap: 8px; color: #68778b; font-size: .79rem; }
+.knockout-champion {
+    display: flex;
+    flex: 0 0 250px;
+    flex-direction: column;
+    justify-content: center;
+    width: 250px;
+    padding-left: 12px;
+}
+.knockout-champion-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    padding: 22px 16px;
+    border: 1px solid #dfe6ef;
+    border-radius: 14px;
+    background: #e6f4f0;
+    color: #174940;
+    text-align: center;
+}
+.knockout-champion-card.is-pending { background: #fff; color: #657386; }
+.knockout-champion-icon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border-radius: 50%;
+    background: #00685f;
+    color: #fff;
+    font-size: 1.2rem;
+}
+.knockout-champion-card.is-pending .knockout-champion-icon { background: #e4e9e7; color: #697573; }
+.knockout-champion-name { margin: 0; color: inherit; font-size: 1.1rem; font-weight: 800; overflow-wrap: anywhere; }
+.knockout-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    margin-top: 14px;
+    padding: 14px 2px 2px;
+    border-top: 1px solid #dfe6ef;
+    color: #68778b;
+    font-size: .78rem;
+}
+.knockout-legend-items { display: flex; flex-wrap: wrap; gap: 14px 20px; }
+.knockout-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.knockout-legend-swatch { width: 11px; height: 11px; border: 1px solid #dfe6ef; border-radius: 3px; background: #eef2f0; }
+.knockout-legend-swatch.is-winner { border-color: #99cfc4; background: #c2ebe3; }
+.knockout-legend-swatch.is-live { border-color: #f3d48b; background: #fff1c7; }
 @media (max-width: 575.98px) {
     .bracket-summary { grid-template-columns: 1fr; gap: 8px; }
     .bracket-summary-item { padding: 11px 13px; }
     .bracket-summary-icon { width: 36px; height: 36px; }
     .bracket-page .dyn-hero { border-radius: 15px; }
     .bracket-page .dyn-card .card-header { padding: 13px 15px; }
-    .knockout-scroll { padding: 12px; margin-right: -6px; margin-left: -6px; }
-    .knockout-round { width: min(290px, calc(100vw - 54px)); }
+}
+@media (max-width: 767.98px) {
+    .knockout-board-toolbar { align-items: stretch; flex-direction: column; margin-top: 24px; }
+    .knockout-mode-switch { width: 100%; }
+    .knockout-mode-switch button { flex: 1 1 0; padding-right: 9px; padding-left: 9px; }
+    .knockout-round-tabs { display: flex; }
+    .knockout-scroll { padding: 12px; }
+    .knockout-board { width: 100%; min-width: 0; }
+    .knockout-round,
+    .knockout-champion { display: none; flex: 0 0 100%; width: 100%; padding-left: 0; }
+    .knockout-round.is-active,
+    .knockout-champion.is-active { display: flex; }
+    .knockout-connector { display: none; }
+    .knockout-hint { display: none; }
+    .knockout-legend { align-items: flex-start; flex-direction: column; }
 }
 </style>
 
 <div class="container-fluid px-3 px-md-4 py-4 bracket-page bracket-page--knockout"
+     data-mode="view"
      data-category-name="<?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?>"
      data-bracket-source="knockout">
     <div class="dyn-hero d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
@@ -473,16 +608,40 @@ body { background: #f4f7fb; color: #142033; }
             <a href="#kelola-peserta" class="btn btn-primary btn-sm mx-auto"><i class="fa-solid fa-user-plus me-1"></i> Kelola peserta</a>
         </div>
     <?php else: ?>
-        <nav class="round-nav" aria-label="Lompat ke babak">
-            <?php foreach (array_keys($rounds) as $roundIndex => $roundLabel): ?>
-                <a href="#round-<?= $roundIndex + 1 ?>"><?= htmlspecialchars($roundLabel, ENT_QUOTES, 'UTF-8') ?></a>
+        <div class="knockout-board-toolbar">
+            <div>
+                <div class="knockout-board-eyebrow">Bagan pertandingan</div>
+                <h3 class="knockout-board-title">Alur menuju final</h3>
+            </div>
+            <div class="knockout-mode-switch" role="tablist" aria-label="Mode tampilan bagan">
+                <button type="button" role="tab" data-mode="view" aria-selected="true" aria-controls="knockout-board" onclick="setKnockoutMode('view')">
+                    <i class="fa-regular fa-eye" aria-hidden="true"></i> Lihat Bagan
+                </button>
+                <?php if ($canScore): ?>
+                    <button type="button" role="tab" data-mode="edit" aria-selected="false" aria-controls="knockout-board" onclick="setKnockoutMode('edit')">
+                        <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Kelola Skor
+                    </button>
+                <?php endif; ?>
+            </div>
+        </div>
+        <nav class="knockout-round-tabs" role="tablist" aria-label="Babak turnamen">
+            <?php $roundIndex = 0; foreach ($rounds as $roundLabel => $roundMatches): $roundIndex++; ?>
+                <button type="button" role="tab" data-round-tab="<?= $roundIndex ?>" aria-controls="round-<?= $roundIndex ?>" aria-selected="<?= $roundIndex === 1 ? 'true' : 'false' ?>" onclick="setKnockoutRound('<?= $roundIndex ?>')">
+                    <?= htmlspecialchars($roundLabel, ENT_QUOTES, 'UTF-8') ?>
+                </button>
             <?php endforeach; ?>
+            <button type="button" role="tab" data-round-tab="champion" aria-controls="round-champion" aria-selected="false" onclick="setKnockoutRound('champion')">Juara</button>
         </nav>
-        <div class="knockout-hint mb-2"><i class="fa-solid fa-arrow-left-long"></i><span>Geser ke samping untuk melihat babak berikutnya.</span><i class="fa-solid fa-arrow-right-long"></i></div>
+        <div class="knockout-hint mb-2"><i class="fa-solid fa-arrow-left-long" aria-hidden="true"></i><span>Geser ke samping untuk melihat babak berikutnya.</span><i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i></div>
         <div class="knockout-scroll" role="region" aria-label="Bagan pertandingan knockout" tabindex="0">
-            <div class="knockout-board">
+            <div class="knockout-board" id="knockout-board">
                 <?php $roundIndex = 0; foreach ($rounds as $roundLabel => $roundMatches): $roundIndex++; ?>
-                    <section class="knockout-round" id="round-<?= $roundIndex + 1 ?>" aria-label="<?= htmlspecialchars($roundLabel, ENT_QUOTES, 'UTF-8') ?>">
+                    <?php if ($roundIndex > 1): ?>
+                        <div class="knockout-connector" aria-hidden="true">
+                            <svg viewBox="0 0 44 100" preserveAspectRatio="none"><path d="M 0 50 H 10 V 27 H 44 M 10 73 H 44"></path></svg>
+                        </div>
+                    <?php endif; ?>
+                    <section class="knockout-round <?= $roundIndex === 1 ? 'is-active' : '' ?>" id="round-<?= $roundIndex ?>" data-round-panel="<?= $roundIndex ?>" role="tabpanel" tabindex="0" aria-label="<?= htmlspecialchars($roundLabel, ENT_QUOTES, 'UTF-8') ?>">
                         <div class="knockout-round-heading">
                             <div><h3><?= htmlspecialchars($roundLabel, ENT_QUOTES, 'UTF-8') ?></h3><small><?= count($roundMatches) ?> pertandingan</small></div>
                             <i class="fa-solid fa-trophy text-warning" aria-hidden="true"></i>
@@ -519,20 +678,15 @@ body { background: #f4f7fb; color: #142033; }
                                         </span>
                                         <?php if ($team1Present && $team2Present): ?><span class="badge"><?= (int) $m['score2'] ?></span><?php endif; ?>
                                     </div>
-                                    <?php if (!empty($m['waktu_mulai'])): ?>
-                                        <div class="ko-match-time"><i class="fa-regular fa-clock me-1"></i><?= htmlspecialchars($m['waktu_mulai'], ENT_QUOTES, 'UTF-8') ?></div>
-                                    <?php endif; ?>
-                                    <?php if ($team1Present && $team2Present): ?>
+                                    <?php if ($canScore && $team1Present && $team2Present): ?>
                                         <details class="ko-match-edit" <?= $matchStatus === 'Berlangsung' ? 'open' : '' ?>>
-                                            <summary>Atur skor &amp; jadwal</summary>
+                                            <summary>Atur skor</summary>
                                             <form action="update.php" method="POST">
                                                 <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
                                                 <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="return_page" value="knockout_view.php">
                                                 <input type="hidden" name="slug" value="<?= htmlspecialchars($slug, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="match_source" value="knockout">
-                                                <label class="ko-score-label mb-1">Waktu mulai</label>
-                                                <input type="time" name="waktu_mulai" class="form-control form-control-sm mb-3" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                                                 <span class="ko-score-label d-block mb-1">Skor pertandingan</span>
                                                 <div class="ko-score-fields">
                                                     <input type="number" name="score1" aria-label="Skor <?= htmlspecialchars($m['team1'] ?? 'peserta pertama', ENT_QUOTES, 'UTF-8') ?>" class="form-control form-control-sm text-center" value="<?= (int) $m['score1'] ?>" min="0" required>
@@ -547,7 +701,6 @@ body { background: #f4f7fb; color: #142033; }
                                                     <?php if ($matchStatus !== 'Selesai'): ?>
                                                         <button type="submit" name="set_live" value="1" class="btn <?= $matchStatus === 'Berlangsung' ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm"><i class="fa-solid fa-play me-1"></i>Mulai pertandingan</button>
                                                     <?php endif; ?>
-                                                    <button type="submit" name="save_schedule" value="1" class="btn btn-outline-secondary btn-sm"><i class="fa-regular fa-clock me-1"></i>Simpan jadwal</button>
                                                 </div>
                                             </form>
                                         </details>
@@ -557,10 +710,54 @@ body { background: #f4f7fb; color: #142033; }
                         </div>
                     </section>
                 <?php endforeach; ?>
+                <div class="knockout-connector" aria-hidden="true">
+                    <svg viewBox="0 0 44 100" preserveAspectRatio="none"><path d="M 0 50 H 44"></path></svg>
+                </div>
+                <section class="knockout-champion" id="round-champion" data-round-panel="champion" role="tabpanel" tabindex="0" aria-label="Juara turnamen">
+                    <div class="knockout-round-heading">
+                        <div><h3>Juara</h3><small>Peringkat 1</small></div>
+                        <i class="fa-solid fa-trophy text-warning" aria-hidden="true"></i>
+                    </div>
+                    <article class="knockout-champion-card <?= $championName === null ? 'is-pending' : '' ?>">
+                        <span class="knockout-champion-icon"><i class="fa-solid fa-trophy" aria-hidden="true"></i></span>
+                        <span class="small fw-bold"><?= $championName === null ? 'Juara 1 · Menunggu Final' : 'Juara 1 · ' . htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?></span>
+                        <h4 class="knockout-champion-name"><?= $championName === null ? 'Belum Ditentukan' : htmlspecialchars($championName, ENT_QUOTES, 'UTF-8') ?></h4>
+                        <span class="small"><?= $championName === null ? 'Pemenang laga terakhir akan tampil di sini.' : 'Pemenang pertandingan final' ?></span>
+                    </article>
+                </section>
             </div>
         </div>
+        <footer class="knockout-legend">
+            <div class="knockout-legend-items">
+                <span class="knockout-legend-item"><span class="knockout-legend-swatch is-winner" aria-hidden="true"></span>Pemenang lolos</span>
+                <span class="knockout-legend-item"><span class="knockout-legend-swatch is-live" aria-hidden="true"></span>Sedang bertanding</span>
+                <span class="knockout-legend-item"><span class="knockout-legend-swatch" aria-hidden="true"></span>Terjadwal / menunggu</span>
+            </div>
+            <span>Pemenang setiap pertandingan mengisi babak berikutnya.</span>
+        </footer>
     <?php endif; ?>
 </div>
 
+<script>
+function setKnockoutMode(mode) {
+    const bracket = document.querySelector('.bracket-page--knockout');
+    if (!bracket || (mode !== 'view' && mode !== 'edit') || (mode === 'edit' && !bracket.querySelector('.knockout-mode-switch [data-mode="edit"]'))) return;
+    bracket.dataset.mode = mode;
+    bracket.querySelectorAll('.knockout-mode-switch [role="tab"]').forEach(button => {
+        button.setAttribute('aria-selected', button.dataset.mode === mode ? 'true' : 'false');
+    });
+}
+
+function setKnockoutRound(round) {
+    const bracket = document.querySelector('.bracket-page--knockout');
+    if (!bracket) return;
+    bracket.querySelectorAll('[data-round-panel]').forEach(panel => {
+        panel.classList.toggle('is-active', panel.dataset.roundPanel === round);
+    });
+    bracket.querySelectorAll('[data-round-tab]').forEach(tab => {
+        tab.setAttribute('aria-selected', tab.dataset.roundTab === round ? 'true' : 'false');
+    });
+}
+</script>
 <script src="../assets/js/bracket-auto-start.js" defer></script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

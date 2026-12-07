@@ -3,10 +3,13 @@
 // BRACKET / GROUP_VIEW.PHP - HALAMAN GROUP STAGE DINAMIS
 // ============================================================
 
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/judge_or_admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/helper.php';
+
+$canScore = canInputScores();
+$isAdmin  = canManageCompetition();
 
 $slug = trim($_GET['slug'] ?? '');
 $config = $slug !== '' ? getKategoriConfig($slug, $conn) : null;
@@ -28,6 +31,10 @@ startDueScheduledBracketMatches($conn);
 // AKSI POST LOKAL: TAMBAH PESERTA / GENERATE GROUP / HAPUS PESERTA
 // ============================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!$isAdmin) {
+        http_response_code(403);
+        die('Hanya Admin yang dapat mengelola peserta atau generate bagan.');
+    }
     $localAction = $_POST['local_action'] ?? '';
 
     if ($localAction === 'add_participant') {
@@ -110,21 +117,12 @@ $bracketState = getBracketPhaseState($conn, $config, 'group');
 
 // Ambil match group
 $matchesByGroup = [];
-$hasScheduleTable = isBaseTableExists($conn, 'match_schedule_times');
-$sqlMatches = $hasScheduleTable
-    ? "SELECT gm.*, t1.nama_peserta AS team1, t1.sekolah AS sekolah1, t2.nama_peserta AS team2, t2.sekolah AS sekolah2, TIME_FORMAT(mt.waktu_mulai, '%H:%i') AS waktu_mulai
-       FROM group_matches gm
-       LEFT JOIN `{$tablePeserta}` t1 ON t1.id = gm.team1_id
-       LEFT JOIN `{$tablePeserta}` t2 ON t2.id = gm.team2_id
-       LEFT JOIN match_schedule_times mt ON mt.source = 'group' AND mt.category_key = gm.kategori AND mt.match_id = gm.id
-       WHERE gm.kategori = ?
-       ORDER BY gm.group_name ASC, gm.id ASC"
-    : "SELECT gm.*, t1.nama_peserta AS team1, t1.sekolah AS sekolah1, t2.nama_peserta AS team2, t2.sekolah AS sekolah2, '' AS waktu_mulai
-       FROM group_matches gm
-       LEFT JOIN `{$tablePeserta}` t1 ON t1.id = gm.team1_id
-       LEFT JOIN `{$tablePeserta}` t2 ON t2.id = gm.team2_id
-       WHERE gm.kategori = ?
-       ORDER BY gm.group_name ASC, gm.id ASC";
+$sqlMatches = "SELECT gm.*, t1.nama_peserta AS team1, t1.sekolah AS sekolah1, t2.nama_peserta AS team2, t2.sekolah AS sekolah2
+               FROM group_matches gm
+               LEFT JOIN `{$tablePeserta}` t1 ON t1.id = gm.team1_id
+               LEFT JOIN `{$tablePeserta}` t2 ON t2.id = gm.team2_id
+               WHERE gm.kategori = ?
+               ORDER BY gm.group_name ASC, gm.id ASC";
 
 if (isBaseTableExists($conn, 'group_matches')) {
     $stmtM = $conn->prepare($sqlMatches);
@@ -322,11 +320,10 @@ body { background: #f4f7fb; color: #142033; }
 .group-team-name { overflow-wrap: anywhere; color: #26364a; font-size: .86rem; font-weight: 700; }
 .group-team-name:last-child { text-align: right; }
 .group-match-score { min-width: 58px; color: var(--bracket-navy); text-align: center; font-size: 1rem; font-weight: 850; }
-.group-match-time { margin-top: 8px; color: #718096; font-size: .77rem; }
 .match-edit { border-top: 1px solid #edf1f5; margin-top: 11px; padding-top: 9px; }
 .match-edit summary { width: fit-content; color: var(--bracket-blue); cursor: pointer; font-size: .79rem; font-weight: 700; }
 .match-edit[open] summary { margin-bottom: 11px; }
-.match-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.match-edit-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .match-edit-grid label { color: #68778b; font-size: .72rem; font-weight: 700; }
 .match-edit-grid .score-fields { display: flex; align-items: center; gap: 7px; }
 .group-standings { min-width: 0; border-left: 1px solid #edf1f5; padding-left: 18px; }
@@ -347,7 +344,6 @@ body { background: #f4f7fb; color: #142033; }
     .bracket-page .dyn-card .card-header { padding: 13px 15px; }
     .group-body-grid { padding: 14px; }
     .group-match { padding: 11px; }
-    .match-edit-grid { grid-template-columns: 1fr; }
 }
 </style>
 
@@ -556,11 +552,9 @@ body { background: #f4f7fb; color: #142033; }
                                             <span class="group-match-score"><?= $s1 ?> : <?= $s2 ?></span>
                                             <span class="group-team-name"><?= htmlspecialchars($m['team2'] ?? 'Peserta belum ditentukan', ENT_QUOTES, 'UTF-8') ?></span>
                                         </div>
-                                        <?php if (!empty($m['waktu_mulai'])): ?>
-                                            <div class="group-match-time"><i class="fa-regular fa-clock me-1"></i><?= htmlspecialchars($m['waktu_mulai'], ENT_QUOTES, 'UTF-8') ?></div>
-                                        <?php endif; ?>
+                                        <?php if ($canScore): ?>
                                         <details class="match-edit" <?= $matchStatus === 'Berlangsung' ? 'open' : '' ?>>
-                                            <summary>Atur skor &amp; jadwal</summary>
+                                            <summary>Atur skor</summary>
                                             <form action="update.php" method="POST">
                                                 <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
                                                 <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>">
@@ -569,7 +563,6 @@ body { background: #f4f7fb; color: #142033; }
                                                 <input type="hidden" name="slug" value="<?= htmlspecialchars($slug, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="match_source" value="group">
                                                 <div class="match-edit-grid">
-                                                    <label>Waktu mulai<input type="time" class="form-control form-control-sm mt-1" name="waktu_mulai" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>"></label>
                                                     <div>
                                                         <label>Skor pertandingan</label>
                                                         <div class="score-fields mt-1">
@@ -587,10 +580,10 @@ body { background: #f4f7fb; color: #142033; }
                                                     <?php if ($matchStatus !== 'Selesai'): ?>
                                                         <button type="submit" name="set_live" value="1" class="btn <?= $matchStatus === 'Berlangsung' ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm"><i class="fa-solid fa-play me-1"></i>Mulai pertandingan</button>
                                                     <?php endif; ?>
-                                                    <button type="submit" name="save_schedule" value="1" class="btn btn-outline-secondary btn-sm"><i class="fa-regular fa-clock me-1"></i>Simpan jadwal</button>
                                                 </div>
                                             </form>
                                         </details>
+                                        <?php endif; ?>
                                     </article>
                                 <?php endforeach; ?>
                             </div>

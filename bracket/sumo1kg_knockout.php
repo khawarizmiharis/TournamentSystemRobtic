@@ -28,11 +28,14 @@
 |--------------------------------------------------------------------------
 */
 
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/judge_or_admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/match_schedule.php';
 require_once __DIR__ . '/../includes/participant_actions.php';
 require_once __DIR__ . '/helper.php';
+
+$canScore = canInputScores();
+$isAdmin  = canManageCompetition();
 
 
 /*
@@ -617,33 +620,35 @@ if ($totalRounds > 0) {
 
                                             <label class="score-label mb-1" for="match-time-<?= (int) $m['id'] ?>">Waktu mulai</label>
                                             <input type="time" id="match-time-<?= (int) $m['id'] ?>" name="waktu_mulai" class="form-control form-control-sm form-control-dark mb-2" value="<?= htmlspecialchars($m['waktu_mulai'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                                            <div class="row g-2">
-                                                <div class="col-6">
-                                                    <label class="score-label mb-1 text-truncate w-100">
-                                                        <?= htmlspecialchars($m['team1'], ENT_QUOTES, 'UTF-8') ?>
-                                                    </label>
-                                                    <input type="number" name="score1" class="form-control form-control-sm form-control-dark" value="<?= (int) $m['score1'] ?>" min="0" required>
+                                            <?php if ($canScore): ?>
+                                                <div class="row g-2">
+                                                    <div class="col-6">
+                                                        <label class="score-label mb-1 text-truncate w-100">
+                                                            <?= htmlspecialchars($m['team1'], ENT_QUOTES, 'UTF-8') ?>
+                                                        </label>
+                                                        <input type="number" name="score1" class="form-control form-control-sm form-control-dark" value="<?= (int) $m['score1'] ?>" min="0" required>
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <label class="score-label mb-1 text-truncate w-100">
+                                                            <?= htmlspecialchars($m['team2'], ENT_QUOTES, 'UTF-8') ?>
+                                                        </label>
+                                                        <input type="number" name="score2" class="form-control form-control-sm form-control-dark" value="<?= (int) $m['score2'] ?>" min="0" required>
+                                                    </div>
                                                 </div>
-                                                <div class="col-6">
-                                                    <label class="score-label mb-1 text-truncate w-100">
-                                                        <?= htmlspecialchars($m['team2'], ENT_QUOTES, 'UTF-8') ?>
-                                                    </label>
-                                                    <input type="number" name="score2" class="form-control form-control-sm form-control-dark" value="<?= (int) $m['score2'] ?>" min="0" required>
-                                                </div>
-                                            </div>
 
-                                            <button type="submit" class="btn btn-greentech-success btn-sm w-100 mt-2">
-                                                <i class="fas fa-save me-1"></i>
-                                                Simpan Skor
-                                            </button>
-                                            <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
-                                                <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm w-100 mt-2" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
-                                                    <i class="fas fa-flag-checkered me-1"></i>Selesaikan Pertandingan
+                                                <button type="submit" class="btn btn-greentech-success btn-sm w-100 mt-2">
+                                                    <i class="fas fa-save me-1"></i>
+                                                    Simpan Skor
                                                 </button>
-                                                <button type="submit" name="set_live" value="1" class="btn <?= (($m['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm w-100 mt-2">
-                                                    <i class="fas fa-play me-1"></i>
-                                                    <?= (($m['status'] ?? '') === 'Berlangsung') ? 'Sedang Berlangsung' : 'Tandai Berlangsung' ?>
-                                                </button>
+                                                <?php if (($m['status'] ?? 'Belum') !== 'Selesai'): ?>
+                                                    <button type="submit" name="finish_match" value="1" class="btn btn-outline-success btn-sm w-100 mt-2" onclick="return confirm('Selesaikan pertandingan ini dengan skor yang tertera?')">
+                                                        <i class="fas fa-flag-checkered me-1"></i>Selesaikan Pertandingan
+                                                    </button>
+                                                    <button type="submit" name="set_live" value="1" class="btn <?= (($m['status'] ?? '') === 'Berlangsung') ? 'btn-warning' : 'btn-outline-warning' ?> btn-sm w-100 mt-2">
+                                                        <i class="fas fa-play me-1"></i>
+                                                        <?= (($m['status'] ?? '') === 'Berlangsung') ? 'Sedang Berlangsung' : 'Tandai Berlangsung' ?>
+                                                    </button>
+                                                <?php endif; ?>
                                             <?php endif; ?>
                                             <button type="submit" name="save_schedule" value="1" class="btn btn-outline-info btn-sm w-100 mt-2">
                                                 <i class="fas fa-clock me-1"></i>Simpan Waktu
