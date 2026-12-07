@@ -31,17 +31,20 @@ $kategoriTableMap = [
 
     'fastbuilding-sd' => [
         'table' => 'fast_building_sd',
-        'nama' => 'Fast Building SD'
+        'nama' => 'Fast Building SD',
+        'aliases' => ['Fastbuilding SD']
     ],
 
     'fastbuilding-tk' => [
         'table' => 'fast_building_tk',
-        'nama' => 'Fast Building TK'
+        'nama' => 'Fast Building TK',
+        'aliases' => ['Fastbuilding TK']
     ],
 
     'line-follower' => [
         'table' => 'line_follower',
-        'nama' => 'Line Follower | 12-18 Tahun'
+        'nama' => 'Line Follower | 12-18 Tahun',
+        'aliases' => ['Line Follower']
     ],
 
     'innovative-challenge' => [
@@ -51,27 +54,32 @@ $kategoriTableMap = [
 
     'creative-innovation-sd' => [
         'table' => 'creative_innovation_sd',
-        'nama' => 'Creative Innovation Tingkat SD/MI'
+        'nama' => 'Creative Innovation Tingkat SD/MI',
+        'aliases' => ['Creative Innovation SD']
     ],
 
     'creative-innovation-smp' => [
         'table' => 'creative_innovation_smp',
-        'nama' => 'Creative Innovation Tingkat SMP'
+        'nama' => 'Creative Innovation Tingkat SMP',
+        'aliases' => ['Creative Innovation SMP']
     ],
 
     'creative-innovation-sma' => [
         'table' => 'creative_innovation_sma',
-        'nama' => 'Creative Innovation Tingkat SMA/MA'
+        'nama' => 'Creative Innovation Tingkat SMA/MA',
+        'aliases' => ['Creative Innovation SMA']
     ],
 
     'robot-soccer-open-senior' => [
         'table' => 'robot_soccer_open_senior',
-        'nama' => 'Robot Soccer Open Senior | 12-18 Tahun'
+        'nama' => 'Robot Soccer Open Senior | 12-18 Tahun',
+        'aliases' => ['Robot Soccer Senior']
     ],
 
     'robot-soccer-junior' => [
         'table' => 'robot_soccer_junior',
-        'nama' => 'Robot Soccer Junior Tingkat SD/MI'
+        'nama' => 'Robot Soccer Junior Tingkat SD/MI',
+        'aliases' => ['Robot Soccer Junior']
     ],
 
     'sumo-1kg' => [
@@ -153,6 +161,24 @@ while ($category = $kategoriResult->fetch_assoc()) {
     ];
 }
 
+// Keep built-in categories importable even when their category records are missing.
+foreach ($kategoriTableMap as $slug => $category) {
+    $table = $category['table'];
+
+    if (!isset($participantTables[$table])) {
+        continue;
+    }
+
+    if (!isset($kategoriMap[$slug])) {
+        $kategoriMap[$slug] = [
+            'table' => $table,
+            'nama' => $category['nama'],
+        ];
+    }
+
+    $kategoriMap[$slug]['aliases'] = $category['aliases'] ?? [];
+}
+
 
 // ============================================================
 // VALIDASI KATEGORI
@@ -218,6 +244,7 @@ function readXlsxRows(string $filePath): array
 
             foreach ($xml->si as $si) {
                 $text = '';
+                $si->registerXPathNamespace('a', $mainNs);
                 foreach ($si->xpath('.//a:t') ?: [] as $t) {
                     $text .= (string) $t;
                 }
@@ -264,8 +291,9 @@ function readXlsxRows(string $filePath): array
         $rels = simplexml_load_string($relsXml);
         if ($rels !== false) {
             foreach ($rels->Relationship as $relationship) {
-                if ((string) $relationship['Id'] === $rid) {
-                    $target = (string) $relationship['Target'];
+                $relationshipAttributes = $relationship->attributes();
+                if ((string) ($relationshipAttributes['Id'] ?? '') === $rid) {
+                    $target = (string) ($relationshipAttributes['Target'] ?? '');
                     break;
                 }
             }
@@ -305,10 +333,13 @@ function readXlsxRows(string $filePath): array
     $rows = [];
 
     foreach ($sheet->children($sheetMain)->sheetData->row ?? [] as $rowNode) {
+        $rowAttributes = $rowNode->attributes();
+        $sourceRowNumber = (int) ($rowAttributes['r'] ?? 0);
         $row = [];
 
         foreach ($rowNode->c as $cell) {
-            $cellRef = (string) $cell['r'];
+            $cellAttributes = $cell->attributes();
+            $cellRef = (string) ($cellAttributes['r'] ?? '');
             preg_match('/([A-Z]+)\d+/', strtoupper($cellRef), $match);
 
             if (!$match) {
@@ -316,7 +347,7 @@ function readXlsxRows(string $filePath): array
             }
 
             $columnNumber = excelColumnToNumber($match[1]);
-            $type = (string) $cell['t'];
+            $type = (string) ($cellAttributes['t'] ?? '');
             $value = '';
 
             if ($type === 'inlineStr') {
@@ -340,7 +371,7 @@ function readXlsxRows(string $filePath): array
         }
 
         if (!empty($row)) {
-            $rows[] = $row;
+            $rows[$sourceRowNumber > 0 ? $sourceRowNumber : count($rows) + 1] = $row;
         }
     }
 
@@ -352,7 +383,7 @@ function readXlsxRows(string $filePath): array
 
     // Ubah nomor kolom menjadi array indeks 0-based.
     $result = [];
-    foreach ($rows as $row) {
+    foreach ($rows as $sourceRowNumber => $row) {
         $maxColumn = empty($row) ? 0 : max(array_keys($row));
         $normalized = [];
 
@@ -360,7 +391,7 @@ function readXlsxRows(string $filePath): array
             $normalized[] = $row[$i] ?? '';
         }
 
-        $result[] = $normalized;
+        $result[$sourceRowNumber] = $normalized;
     }
 
     return $result;
@@ -399,6 +430,12 @@ function resolveCategorySlug(string $value, array $kategoriMap): ?string
 
         if ($normalized === normalizeExcelHeader($item['nama'])) {
             return $slug;
+        }
+
+        foreach ($item['aliases'] ?? [] as $alias) {
+            if ($normalized === normalizeExcelHeader($alias)) {
+                return $slug;
+            }
         }
     }
 
@@ -472,27 +509,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             die("Excel harus memiliki minimal 1 baris header dan 1 baris data.");
         }
 
-        // Header wajib: nama peserta + sekolah.
-        $headers = array_map(
-            static fn($value) => normalizeExcelHeader((string) $value),
-            $excelRows[0]
-        );
+        // Header may follow title and instruction rows in the provided template.
+        $headerRowNumber = null;
+        $namaCol = null;
+        $sekolahCol = null;
+        $namaHeaderFound = false;
+        $sekolahHeaderFound = false;
+        $headers = [];
 
-        $namaCol = findImportColumn($headers, [
-            'nama_peserta',
-            'nama peserta',
-            'nama',
-            'peserta',
-            'nama tim',
-            'nama_tim'
-        ]);
+        foreach ($excelRows as $rowNumber => $row) {
+            $rowHeaders = array_map(
+                static fn($value) => normalizeExcelHeader((string) $value),
+                $row
+            );
 
-        $sekolahCol = findImportColumn($headers, [
-            'sekolah',
-            'asal sekolah',
-            'asal_sekolah',
-            'nama sekolah'
-        ]);
+            $rowNamaCol = findImportColumn($rowHeaders, [
+                'nama_peserta',
+                'nama peserta',
+                'nama',
+                'peserta',
+                'nama tim',
+                'nama_tim'
+            ]);
+
+            $rowSekolahCol = findImportColumn($rowHeaders, [
+                'sekolah',
+                'asal sekolah',
+                'asal_sekolah',
+                'nama sekolah'
+            ]);
+
+            $namaHeaderFound = $namaHeaderFound || $rowNamaCol !== null;
+            $sekolahHeaderFound = $sekolahHeaderFound || $rowSekolahCol !== null;
+
+            if ($rowNamaCol !== null && $rowSekolahCol !== null) {
+                $headerRowNumber = $rowNumber;
+                $namaCol = $rowNamaCol;
+                $sekolahCol = $rowSekolahCol;
+                $headers = $rowHeaders;
+                break;
+            }
+        }
+
+        if ($headerRowNumber === null) {
+            if (!$namaHeaderFound) {
+                die("Kolom 'Nama Peserta' tidak ditemukan di Excel.");
+            }
+
+            if (!$sekolahHeaderFound) {
+                die("Kolom 'Sekolah' / 'Asal Sekolah' tidak ditemukan di Excel.");
+            }
+
+            die("Kolom 'Nama Peserta' dan 'Sekolah' harus berada pada baris header yang sama.");
+        }
 
         $kategoriCol = findImportColumn($headers, [
             'kategori',
@@ -508,14 +577,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'session'
         ]);
 
-        if ($namaCol === null) {
-            die("Kolom 'Nama Peserta' tidak ditemukan di Excel.");
-        }
-
-        if ($sekolahCol === null) {
-            die("Kolom 'Sekolah' / 'Asal Sekolah' tidak ditemukan di Excel.");
-        }
-
         if ($kategoriCol === null && !isset($kategoriMap[$defaultKategori])) {
             die("Kolom 'Kategori' tidak ditemukan. Pilih kategori default pada form import.");
         }
@@ -526,8 +587,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $bracketConfigs = [];
 
         $conn->begin_transaction();
-        foreach (array_slice($excelRows, 1) as $excelRowNumber => $row) {
-            $displayRow = $excelRowNumber + 2;
+        foreach ($excelRows as $excelRowNumber => $row) {
+            if ($excelRowNumber <= $headerRowNumber) {
+                continue;
+            }
+
+            $displayRow = $excelRowNumber;
 
             $namaPeserta = trim((string) ($row[$namaCol] ?? ''));
             $sekolah = trim((string) ($row[$sekolahCol] ?? ''));
@@ -1917,7 +1982,7 @@ else:
                             <th>Sekolah</th>
                             <th>Kategori</th>
                             <th>Sesi Pertandingan</th>
-                            <th class="pe-3 pe-md-4" style="width:160px">Aksi</th>
+                            <th class="pe-3 pe-md-4" style="width:120px">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>

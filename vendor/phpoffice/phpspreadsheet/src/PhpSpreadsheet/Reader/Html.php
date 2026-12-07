@@ -2,14 +2,13 @@
 
 namespace PhpOffice\PhpSpreadsheet\Reader;
 
-use Composer\Pcre\Preg;
 use DOMAttr;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
 use DOMText;
-use LibXMLError;
 use PhpOffice\PhpSpreadsheet\Calculation\Calculation;
+use PhpOffice\PhpSpreadsheet\Cell\AddressRange;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Comment;
@@ -20,7 +19,6 @@ use PhpOffice\PhpSpreadsheet\Helper\Html as HelperHtml;
 use PhpOffice\PhpSpreadsheet\Reader\Security\XmlScanner;
 use PhpOffice\PhpSpreadsheet\Shared\StringHelper;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Color;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -41,6 +39,10 @@ class Html extends BaseReader
 
     private const DECLARES_CHARSET = '/\bcharset=/i';
 
+    protected int $maxBorderSpannedCells = 2500;
+
+    private int $usedBorderSpannedCells = 0;
+
     /**
      * Input encoding.
      */
@@ -54,7 +56,7 @@ class Html extends BaseReader
     /**
      * Formats.
      */
-    protected const FORMATS = [
+    protected array $formats = [
         'h1' => [
             'font' => [
                 'bold' => true,
@@ -131,34 +133,11 @@ class Html extends BaseReader
         ], //    Italic
     ];
 
-    /** @var array<string, bool> */
+    /** @var array<string, list<array{int, int}>> merged row ranges per column, sorted by low row */
     protected array $rowspan = [];
 
-    /**
-     * Default setting uses current setting of libxml_use_internal_errors.
-     * It will probably change to 'true' in a future release.
-     */
-    protected ?bool $suppressLoadWarnings = null;
-
-    /** @var LibXMLError[] */
-    protected array $libxmlMessages = [];
-
-    /**
-     * Suppress load warning messages, keeping them available
-     * in $this->libxmlMessages().
-     */
-    public function setSuppressLoadWarnings(?bool $suppressLoadWarnings): self
-    {
-        $this->suppressLoadWarnings = $suppressLoadWarnings;
-
-        return $this;
-    }
-
-    /** @return LibXMLError[] */
-    public function getLibxmlMessages(): array
-    {
-        return $this->libxmlMessages;
-    }
+    /** @var array<string, list<int>> running maximum of the high row per column, parallel to the range list */
+    protected array $rowspanMax = [];
 
     /**
      * Create a new HTML Reader instance.
@@ -181,7 +160,7 @@ class Html extends BaseReader
             return false;
         }
 
-        $beginning = Preg::replace(self::STARTS_WITH_BOM, '', $this->readBeginning());
+        $beginning = preg_replace(self::STARTS_WITH_BOM, '', $this->readBeginning()) ?? '';
 
         $startWithTag = self::startsWithTag($beginning);
         $containsTags = self::containsTags($beginning);
@@ -241,26 +220,20 @@ class Html extends BaseReader
      */
     public function loadSpreadsheetFromFile(string $filename): Spreadsheet
     {
-        $spreadsheet = $this->newSpreadsheet();
+        // Create new Spreadsheet
+        $spreadsheet = new Spreadsheet();
         $spreadsheet->setValueBinder($this->valueBinder);
 
         // Load into this instance
         return $this->loadIntoExisting($filename, $spreadsheet);
     }
 
-    /**
-     * Data Array used for testing only, should write to
-     * Spreadsheet object on completion of tests.
-     *
-     * @deprecated 5.4.0 No replacement.
-     *
-     * @var mixed[][]
-     */
+    //    Data Array used for testing only, should write to Spreadsheet object on completion of tests
+
     protected array $dataArray = [];
 
     protected int $tableLevel = 0;
 
-    /** @var string[] */
     protected array $nestedColumn = ['A'];
 
     protected function setTableStartColumn(string $column): string
@@ -283,19 +256,14 @@ class Html extends BaseReader
     {
         --$this->tableLevel;
 
-        return array_pop($this->nestedColumn) ?? '';
+        return array_pop($this->nestedColumn);
     }
 
     /**
      * Flush cell.
-     *
-     * @param string[] $attributeArray
-     *
-     * @param-out string $cellContentx
      */
-    protected function flushCell(Worksheet $sheet, string $column, int|string $row, mixed &$cellContentx, array $attributeArray): void
+    protected function flushCell(Worksheet $sheet, string $column, int|string $row, mixed &$cellContent, array $attributeArray): void
     {
-        $cellContent = $cellContentx;
         if (is_string($cellContent)) {
             //    Simple String content
             if (trim($cellContent) > '') {
@@ -304,10 +272,6 @@ class Html extends BaseReader
                 //    ... we return the cell, so we can mess about with styles more easily
 
                 // Set cell value explicitly if there is data-type attribute
-                if (isset($attributeArray['data-checkbox'])) {
-                    $sheet->getStyle($column . $row)
-                        ->setCheckBox(true);
-                }
                 if (isset($attributeArray['data-type'])) {
                     $datatype = $attributeArray['data-type'];
                     if (in_array($datatype, [DataType::TYPE_STRING, DataType::TYPE_STRING2, DataType::TYPE_INLINE])) {
@@ -319,66 +283,29 @@ class Html extends BaseReader
                         }
                     }
                     if ($datatype === DataType::TYPE_BOOL) {
-                        // This is the case where we can set cellContent to bool rather than string
-                        if ($cellContent === '☑') {
-                            $cellContent = true;
-                            $sheet->getStyle($column . $row)
-                                ->setCheckBox(true);
-                        } elseif ($cellContent === '☐') {
-                            $cellContent = false;
-                            $sheet->getStyle($column . $row)
-                                ->setCheckBox(true);
-                        } else {
-                            $cellContent = self::convertBoolean($cellContent);
-                            if (!is_bool($cellContent)) {
-                                $attributeArray['data-type'] = DataType::TYPE_STRING;
-                            }
+                        $cellContent = self::convertBoolean($cellContent);
+                        if (!is_bool($cellContent)) {
+                            $attributeArray['data-type'] = DataType::TYPE_STRING;
                         }
                     }
 
                     //catching the Exception and ignoring the invalid data types
-                    $hyperlink = $sheet->hyperlinkExists($column . $row) ? $sheet->getHyperlink($column . $row) : null;
-
                     try {
-                        if (isset($attributeArray['data-formula'])) {
-                            $sheet->setCellValueExplicit(
-                                $column . $row,
-                                $attributeArray['data-formula'],
-                                DataType::TYPE_FORMULA
-                            );
-                            $sheet->getCell($column . $row)
-                                ->setCalculatedValue(
-                                    $cellContent
-                                );
-                        } else {
-                            $sheet->setCellValueExplicit(
-                                $column . $row,
-                                $attributeArray['data-value'] ?? $cellContent,
-                                $attributeArray['data-type']
-                            );
-                        }
+                        $sheet->setCellValueExplicit($column . $row, $cellContent, $attributeArray['data-type']);
                     } catch (SpreadsheetException) {
                         $sheet->setCellValue($column . $row, $cellContent);
                     }
-                    $sheet->setHyperlink($column . $row, $hyperlink);
                 } else {
-                    $hyperlink = null;
-                    if ($sheet->hyperlinkExists($column . $row)) {
-                        $hyperlink = $sheet->getHyperlink($column . $row);
-                    }
-                    $sheet->setCellValue($column . $row, $attributeArray['data-value'] ?? $cellContent);
-                    $sheet->setHyperlink($column . $row, $hyperlink);
+                    $sheet->setCellValue($column . $row, $cellContent);
                 }
-                $this->dataArray[$row][$column] = $cellContent; // @phpstan-ignore-line
+                $this->dataArray[$row][$column] = $cellContent;
             }
         } else {
-            //    We have a Rich Text run.
-            //    I don't actually see any way to reach this line.
+            //    We have a Rich Text run
             //    TODO
-            // @phpstan-ignore-next-line
-            $this->dataArray[$row][$column] = 'RICH TEXT: ' . StringHelper::convertToString($cellContent); // @codeCoverageIgnore
+            $this->dataArray[$row][$column] = 'RICH TEXT: ' . $cellContent;
         }
-        $cellContentx = '';
+        $cellContent = (string) '';
     }
 
     /** @var array<int, array<int, string>> */
@@ -410,7 +337,7 @@ class Html extends BaseReader
     {
         $attributeArray = [];
         /** @var DOMAttr $attribute */
-        foreach (($child->attributes ?? []) as $attribute) {
+        foreach ($child->attributes as $attribute) {
             $attributeArray[$attribute->name] = $attribute->value;
         }
 
@@ -425,7 +352,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementTitle(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'title') {
@@ -445,9 +371,14 @@ class Html extends BaseReader
 
     private const SPAN_ETC = ['span', 'div', 'font', 'i', 'em', 'strong', 'b'];
 
-    /** @param string[] $attributeArray */
     private function processDomElementSpanEtc(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
+        if ((string) $child->nodeName === 'span') {
+            $parent = $child->parentNode;
+            if ($parent instanceof DOMElement && $parent->childElementCount === 1 && ($parent->nodeName === 'td' || $parent->nodeName === 'th')) {
+                $this->applyInlineStyle($sheet, $row, $column, $attributeArray);
+            }
+        }
         if (in_array((string) $child->nodeName, self::SPAN_ETC, true)) {
             if (isset($attributeArray['class']) && $attributeArray['class'] === 'comment') {
                 $sheet->getComment($column . $row)
@@ -458,7 +389,7 @@ class Html extends BaseReader
                 }
                 if (isset($attributeArray['style'])) {
                     $alignStyle = $attributeArray['style'];
-                    if (Preg::isMatch('/\btext-align:\s*(left|right|center|justify)\b/', (string) $alignStyle, $matches)) {
+                    if (preg_match('/\btext-align:\s*(left|right|center|justify)\b/', $alignStyle, $matches) === 1) {
                         $sheet->getComment($column . $row)->setAlignment($matches[1]);
                     }
                 }
@@ -466,28 +397,28 @@ class Html extends BaseReader
                 $this->processDomElement($child, $sheet, $row, $column, $cellContent);
             }
 
-            if (isset(self::FORMATS[$child->nodeName])) {
-                $sheet->getStyle($column . $row)->applyFromArray(self::FORMATS[$child->nodeName]);
+            if (isset($this->formats[$child->nodeName])) {
+                $sheet->getStyle($column . $row)->applyFromArray($this->formats[$child->nodeName]);
             }
         } else {
             $this->processDomElementHr($sheet, $row, $column, $cellContent, $child, $attributeArray);
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementHr(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'hr') {
             $this->flushCell($sheet, $column, $row, $cellContent, $attributeArray);
             ++$row;
-            $sheet->getStyle($column . $row)->applyFromArray(self::FORMATS[$child->nodeName]);
+            if (isset($this->formats[$child->nodeName])) {
+                $sheet->getStyle($column . $row)->applyFromArray($this->formats[$child->nodeName]);
+            }
             ++$row;
         }
         // fall through to br
         $this->processDomElementBr($sheet, $row, $column, $cellContent, $child, $attributeArray);
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementBr(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'br' || $child->nodeName === 'hr') {
@@ -505,7 +436,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementA(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'a') {
@@ -513,7 +443,9 @@ class Html extends BaseReader
                 switch ($attributeName) {
                     case 'href':
                         $sheet->getCell($column . $row)->getHyperlink()->setUrl($attributeValue);
-                        $sheet->getStyle($column . $row)->applyFromArray(self::FORMATS[$child->nodeName]);
+                        if (isset($this->formats[$child->nodeName])) {
+                            $sheet->getStyle($column . $row)->applyFromArray($this->formats[$child->nodeName]);
+                        }
 
                         break;
                     case 'class':
@@ -532,7 +464,6 @@ class Html extends BaseReader
 
     private const H1_ETC = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ol', 'ul', 'p'];
 
-    /** @param string[] $attributeArray */
     private function processDomElementH1Etc(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if (in_array((string) $child->nodeName, self::H1_ETC, true)) {
@@ -549,8 +480,8 @@ class Html extends BaseReader
                 $this->processDomElement($child, $sheet, $row, $column, $cellContent);
                 $this->flushCell($sheet, $column, $row, $cellContent, $attributeArray);
 
-                if (isset(self::FORMATS[$child->nodeName])) {
-                    $sheet->getStyle($column . $row)->applyFromArray(self::FORMATS[$child->nodeName]);
+                if (isset($this->formats[$child->nodeName])) {
+                    $sheet->getStyle($column . $row)->applyFromArray($this->formats[$child->nodeName]);
                 }
 
                 ++$row;
@@ -561,7 +492,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementLi(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'li') {
@@ -583,7 +513,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementImg(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'img') {
@@ -595,7 +524,6 @@ class Html extends BaseReader
 
     private string $currentColumn = 'A';
 
-    /** @param string[] $attributeArray */
     private function processDomElementTable(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'table') {
@@ -603,13 +531,6 @@ class Html extends BaseReader
                 $classes = explode(' ', $attributeArray['class']);
                 $sheet->setShowGridlines(in_array('gridlines', $classes, true));
                 $sheet->setPrintGridlines(in_array('gridlinesp', $classes, true));
-            }
-            if (isset($attributeArray['data-printarea'])) {
-                $sheet->getPageSetup()
-                    ->setPrintArea($attributeArray['data-printarea']);
-            }
-            if ('rtl' === ($attributeArray['dir'] ?? '')) {
-                $sheet->setRightToLeft(true);
             }
             $this->currentColumn = 'A';
             $this->flushCell($sheet, $column, $row, $cellContent, $attributeArray);
@@ -629,7 +550,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementTr(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName === 'col') {
@@ -641,7 +561,7 @@ class Html extends BaseReader
             $this->processDomElement($child, $sheet, $row, $column, $cellContent);
 
             if (isset($attributeArray['height'])) {
-                $sheet->getRowDimension($row)->setRowHeight((float) $attributeArray['height']);
+                $sheet->getRowDimension($row)->setRowHeight($attributeArray['height']);
             }
 
             ++$row;
@@ -650,7 +570,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementThTdOther(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
         if ($child->nodeName !== 'td' && $child->nodeName !== 'th') {
@@ -660,7 +579,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementBgcolor(Worksheet $sheet, int $row, string $column, array $attributeArray): void
     {
         if (isset($attributeArray['bgcolor'])) {
@@ -675,7 +593,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementWidth(Worksheet $sheet, string $column, array $attributeArray): void
     {
         if (isset($attributeArray['width'])) {
@@ -683,7 +600,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementHeight(Worksheet $sheet, int $row, array $attributeArray): void
     {
         if (isset($attributeArray['height'])) {
@@ -691,7 +607,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementAlign(Worksheet $sheet, int $row, string $column, array $attributeArray): void
     {
         if (isset($attributeArray['align'])) {
@@ -699,7 +614,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementVAlign(Worksheet $sheet, int $row, string $column, array $attributeArray): void
     {
         if (isset($attributeArray['valign'])) {
@@ -707,7 +621,6 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementDataFormat(Worksheet $sheet, int $row, string $column, array $attributeArray): void
     {
         if (isset($attributeArray['data-format'])) {
@@ -715,19 +628,16 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $attributeArray */
     private function processDomElementThTd(Worksheet $sheet, int &$row, string &$column, string &$cellContent, DOMElement $child, array &$attributeArray): void
     {
-        while (isset($this->rowspan[$column . $row])) {
-            $temp = (string) $column;
-            $column = StringHelper::stringIncrement($temp);
+        while ($this->isRowspanCovered($column, $row)) {
+            $column = StringHelper::stringIncrement($column);
         }
         $this->processDomElement($child, $sheet, $row, $column, $cellContent);
 
         // apply inline style
         $this->applyInlineStyle($sheet, $row, $column, $attributeArray);
 
-        /** @var string $cellContent */
         $this->flushCell($sheet, $column, $row, $cellContent, $attributeArray);
 
         $this->processDomElementBgcolor($sheet, $row, $column, $attributeArray);
@@ -737,48 +647,123 @@ class Html extends BaseReader
         $this->processDomElementVAlign($sheet, $row, $column, $attributeArray);
         $this->processDomElementDataFormat($sheet, $row, $column, $attributeArray);
 
-        if (isset($attributeArray['rowspan'], $attributeArray['colspan'])) {
+        $columnTo = $column;
+        if (isset($attributeArray['colspan'])) {
+            // Browsers tolerate errors like colspan='3"'
+            $temp2 = (int) (string) $attributeArray['colspan'];
+            if ($temp2 > 1) {
+                $endCol = min(Coordinate::columnIndexFromString($column) + $temp2 - 1, AddressRange::MAX_COLUMN_INT);
+                $columnTo = Coordinate::stringFromColumnIndex($endCol);
+            }
+        }
+        $rowTo = $row;
+        if (isset($attributeArray['rowspan'])) {
+            // Browsers tolerate errors like colspan='3"'
+            $temp2 = (int) (string) $attributeArray['rowspan'];
+            if ($temp2 > 1) {
+                $rowTo = min($row + $temp2 - 1, AddressRange::MAX_ROW);
+            }
+        }
+        if ($column !== $columnTo && $row !== $rowTo) {
             //create merging rowspan and colspan
-            $columnTo = $column;
-            for ($i = 0; $i < (int) $attributeArray['colspan'] - 1; ++$i) {
-                StringHelper::stringIncrement($columnTo);
-            }
-            $range = $column . $row . ':' . $columnTo . ($row + (int) $attributeArray['rowspan'] - 1);
-            foreach (Coordinate::extractAllCellReferencesInRange($range) as $value) {
-                $this->rowspan[$value] = true;
-            }
+            $range = "$column$row:$columnTo$rowTo";
+            $this->registerRowspan($column, $columnTo, $row, $rowTo);
             $sheet->mergeCells($range);
             $column = $columnTo;
-        } elseif (isset($attributeArray['rowspan'])) {
+        } elseif ($row !== $rowTo) {
             //create merging rowspan
-            $range = $column . $row . ':' . $column . ($row + (int) $attributeArray['rowspan'] - 1);
-            foreach (Coordinate::extractAllCellReferencesInRange($range) as $value) {
-                $this->rowspan[$value] = true;
-            }
+            $range = "$column$row:$columnTo$rowTo";
+            $this->registerRowspan($column, $columnTo, $row, $rowTo);
             $sheet->mergeCells($range);
-        } elseif (isset($attributeArray['colspan'])) {
+        } elseif ($column !== $columnTo) {
             //create merging colspan
-            $columnTo = $column;
-            for ($i = 0; $i < (int) $attributeArray['colspan'] - 1; ++$i) {
-                StringHelper::stringIncrement($columnTo);
-            }
-            $sheet->mergeCells($column . $row . ':' . $columnTo . $row);
+            $range = "$column$row:$columnTo$rowTo";
+            $sheet->mergeCells($range);
             $column = $columnTo;
         }
 
         StringHelper::stringIncrement($column);
     }
 
+    private function registerRowspan(string $columnFrom, string $columnTo, int $rowFrom, int $rowTo): void
+    {
+        $column = $columnFrom;
+        while (true) {
+            $this->appendRowspanRange($column, $rowFrom, $rowTo);
+            if ($column === $columnTo) {
+                break;
+            }
+            $column = StringHelper::stringIncrement($column);
+        }
+    }
+
+    private function appendRowspanRange(string $column, int $rowFrom, int $rowTo): void
+    {
+        if (!isset($this->rowspan[$column])) {
+            $this->rowspan[$column] = [[$rowFrom, $rowTo]];
+            $this->rowspanMax[$column] = [$rowTo];
+
+            return;
+        }
+        $count = count($this->rowspan[$column]);
+        if ($this->rowspan[$column][$count - 1][0] <= $rowFrom) {
+            $previousMax = $this->rowspanMax[$column][$count - 1];
+            $this->rowspan[$column][] = [$rowFrom, $rowTo];
+            $this->rowspanMax[$column][] = max($previousMax, $rowTo);
+
+            return;
+        }
+        // out-of-order registration (nested tables): keep sorted and recompute running maxima
+        $ranges = $this->rowspan[$column];
+        $insertAt = $count;
+        while ($insertAt > 0 && $ranges[$insertAt - 1][0] > $rowFrom) {
+            --$insertAt;
+        }
+        array_splice($ranges, $insertAt, 0, [[$rowFrom, $rowTo]]);
+        $maxima = [];
+        $runningMax = PHP_INT_MIN;
+        foreach ($ranges as $range) {
+            $runningMax = max($runningMax, $range[1]);
+            $maxima[] = $runningMax;
+        }
+        $this->rowspan[$column] = $ranges;
+        $this->rowspanMax[$column] = $maxima;
+    }
+
+    private function isRowspanCovered(string $column, int $row): bool
+    {
+        $ranges = $this->rowspan[$column] ?? [];
+        if ($ranges === []) {
+            return false;
+        }
+        $low = 0;
+        $high = count($ranges) - 1;
+        $candidate = -1;
+        while ($low <= $high) {
+            $middle = intdiv($low + $high, 2);
+            if ($ranges[$middle][0] <= $row) {
+                $candidate = $middle;
+                $low = $middle + 1;
+            } else {
+                $high = $middle - 1;
+            }
+        }
+
+        return $candidate >= 0 && ($this->rowspanMax[$column][$candidate] ?? PHP_INT_MIN) >= $row;
+    }
+
     protected function processDomElement(DOMNode $element, Worksheet $sheet, int &$row, string &$column, string &$cellContent): void
     {
         foreach ($element->childNodes as $child) {
             if ($child instanceof DOMText) {
-                $domText = Preg::replace('/\s+/', ' ', trim($child->nodeValue ?? ''));
+                $domText = (string) preg_replace('/\s+/', ' ', trim($child->nodeValue ?? ''));
                 if ($domText === "\u{a0}") {
                     $domText = '';
                 }
-                //    simply append the text if the cell content is a plain text string
-                $cellContent .= $domText;
+                if (is_string($cellContent)) {
+                    //    simply append the text if the cell content is a plain text string
+                    $cellContent .= $domText;
+                }
                 //    but if we have a rich text run instead, we need to append it correctly
                 //    TODO
             } elseif ($child instanceof DOMElement) {
@@ -801,26 +786,15 @@ class Html extends BaseReader
         $dom = new DOMDocument();
 
         // Reload the HTML file into the DOM object
-        if (is_bool($this->suppressLoadWarnings)) {
-            $useErrors = libxml_use_internal_errors($this->suppressLoadWarnings);
-        } else {
-            $useErrors = null;
-        }
-
         try {
             $convert = $this->getSecurityScannerOrThrow()->scanFile($filename);
-            $convert = static::replaceNonAsciiIfNeeded($convert);
+            $convert = self::replaceNonAsciiIfNeeded($convert);
             $loaded = ($convert === null) ? false : $dom->loadHTML($convert);
         } catch (Throwable $e) {
             $loaded = false;
-        } finally {
-            $this->libxmlMessages = libxml_get_errors();
-            if (is_bool($useErrors)) {
-                libxml_use_internal_errors($useErrors);
-            }
         }
         if ($loaded === false) {
-            throw new Exception('Failed to load file ' . $filename . ' as a DOM Document', 0, $e ?? null);
+            throw new Exception('Failed to load ' . $filename . ' as a DOM Document', 0, $e ?? null);
         }
         self::loadProperties($dom, $spreadsheet);
 
@@ -884,7 +858,7 @@ class Html extends BaseReader
 
                         break;
                     default:
-                        if (Preg::isMatch('/^custom[.](bool|date|float|int|string)[.](.+)$/', $metaName, $matches)) {
+                        if (preg_match('/^custom[.](bool|date|float|int|string)[.](.+)$/', $metaName, $matches) === 1) {
                             match ($matches[1]) {
                                 'bool' => $properties->setCustomProperty($matches[2], (bool) $metaContent, Properties::PROPERTY_TYPE_BOOLEAN),
                                 'float' => $properties->setCustomProperty($matches[2], (float) $metaContent, Properties::PROPERTY_TYPE_FLOAT),
@@ -902,21 +876,20 @@ class Html extends BaseReader
         }
     }
 
-    /** @param string[] $matches */
     private static function replaceNonAscii(array $matches): string
     {
         return '&#' . mb_ord($matches[0], 'UTF-8') . ';';
     }
 
-    /** @internal */
-    protected static function replaceNonAsciiIfNeeded(string $convert): ?string
+    private static function replaceNonAsciiIfNeeded(string $convert): ?string
     {
-        if (!Preg::isMatch(self::STARTS_WITH_BOM, $convert) && !Preg::isMatch(self::DECLARES_CHARSET, $convert)) {
+        if (preg_match(self::STARTS_WITH_BOM, $convert) !== 1 && preg_match(self::DECLARES_CHARSET, $convert) !== 1) {
             $lowend = "\u{80}";
             $highend = "\u{10ffff}";
             $regexp = "/[$lowend-$highend]/u";
-            // use native preg because of "u" modifier
-            $convert = preg_replace_callback($regexp, self::replaceNonAscii(...), $convert);
+            /** @var callable $callback */
+            $callback = [self::class, 'replaceNonAscii'];
+            $convert = preg_replace_callback($regexp, $callback, $convert);
         }
 
         return $convert;
@@ -931,28 +904,17 @@ class Html extends BaseReader
         $dom = new DOMDocument();
 
         //    Reload the HTML file into the DOM object
-        if (is_bool($this->suppressLoadWarnings)) {
-            $useErrors = libxml_use_internal_errors($this->suppressLoadWarnings);
-        } else {
-            $useErrors = null;
-        }
-
         try {
             $convert = $this->getSecurityScannerOrThrow()->scan($content);
-            $convert = static::replaceNonAsciiIfNeeded($convert);
+            $convert = self::replaceNonAsciiIfNeeded($convert);
             $loaded = ($convert === null) ? false : $dom->loadHTML($convert);
         } catch (Throwable $e) {
             $loaded = false;
-        } finally {
-            $this->libxmlMessages = libxml_get_errors();
-            if (is_bool($useErrors)) {
-                libxml_use_internal_errors($useErrors);
-            }
         }
         if ($loaded === false) {
             throw new Exception('Failed to load content as a DOM Document', 0, $e ?? null);
         }
-        $spreadsheet = $spreadsheet ?? $this->newSpreadsheet();
+        $spreadsheet = $spreadsheet ?? new Spreadsheet();
         $spreadsheet->setValueBinder($this->valueBinder);
         self::loadProperties($dom, $spreadsheet);
 
@@ -972,10 +934,12 @@ class Html extends BaseReader
         // Discard white space
         $document->preserveWhiteSpace = false;
 
+        $this->usedBorderSpannedCells = 0;
         $row = 0;
         $column = 'A';
         $content = '';
         $this->rowspan = [];
+        $this->rowspanMax = [];
         $this->processDomElement($document, $spreadsheet->getActiveSheet(), $row, $column, $content);
 
         // Return
@@ -1012,34 +976,50 @@ class Html extends BaseReader
      * and only takes 'background-color' and 'color'; property with HEX color
      *
      * TODO :
-     * - Implement to other properties, such as border
-     *
-     * @param string[] $attributeArray
+     * - Implement to other propertie, such as border
      */
     private function applyInlineStyle(Worksheet &$sheet, int $row, string $column, array $attributeArray): void
     {
         if (!isset($attributeArray['style'])) {
             return;
         }
+        $columnTo = $column;
+        if ($column !== '' && isset($attributeArray['colspan'])) {
+            // Browsers tolerate errors like colspan='3"'
+            $temp2 = (int) (string) $attributeArray['colspan'];
+            if ($temp2 > 1) {
+                $endCol = min(Coordinate::columnIndexFromString($column) + $temp2 - 1, AddressRange::MAX_COLUMN_INT);
+                $columnTo = Coordinate::stringFromColumnIndex($endCol);
+            }
+        }
+        $rowTo = $row;
+        if ($row > 0 && isset($attributeArray['rowspan'])) {
+            // Browsers tolerate errors like colspan='3"'
+            $temp2 = (int) (string) $attributeArray['rowspan'];
+            if ($temp2 > 1) {
+                $rowTo = min($row + $temp2 - 1, AddressRange::MAX_ROW);
+            }
+        }
+
+        if (str_contains($attributeArray['style'], 'border')) {
+            $tempCol = (int) (string) ($attributeArray['colspan'] ?? '1');
+            $tempRow = (int) (string) ($attributeArray['rowspan'] ?? '1');
+            $newBorderCells = $this->usedBorderSpannedCells + $tempRow * $tempCol;
+            if ($tempCol > 0 && $tempRow > 0 && $tempRow * $tempCol > 1 && $this->maxBorderSpannedCells >= $newBorderCells) {
+                $this->usedBorderSpannedCells = $newBorderCells;
+            } else {
+                $rowTo = $row;
+                $columnTo = $column;
+            }
+        } else {
+            $rowTo = $row;
+            $columnTo = $column;
+        }
 
         if ($row <= 0 || $column === '') {
             $cellStyle = new Style();
-        } elseif (isset($attributeArray['rowspan'], $attributeArray['colspan'])) {
-            $columnTo = $column;
-            for ($i = 0; $i < (int) $attributeArray['colspan'] - 1; ++$i) {
-                StringHelper::stringIncrement($columnTo);
-            }
-            $range = $column . $row . ':' . $columnTo . ($row + (int) $attributeArray['rowspan'] - 1);
-            $cellStyle = $sheet->getStyle($range);
-        } elseif (isset($attributeArray['rowspan'])) {
-            $range = $column . $row . ':' . $column . ($row + (int) $attributeArray['rowspan'] - 1);
-            $cellStyle = $sheet->getStyle($range);
-        } elseif (isset($attributeArray['colspan'])) {
-            $columnTo = $column;
-            for ($i = 0; $i < (int) $attributeArray['colspan'] - 1; ++$i) {
-                StringHelper::stringIncrement($columnTo);
-            }
-            $range = $column . $row . ':' . $columnTo . $row;
+        } elseif ($rowTo !== $row || $columnTo !== $column) {
+            $range = $column . $row . ':' . $columnTo . $rowTo;
             $cellStyle = $sheet->getStyle($range);
         } else {
             $cellStyle = $sheet->getStyle($column . $row);
@@ -1049,9 +1029,9 @@ class Html extends BaseReader
         $styles = explode(';', $attributeArray['style']);
         foreach ($styles as $st) {
             $value = explode(':', $st);
-            $styleName = trim($value[0]);
+            $styleName = isset($value[0]) ? trim($value[0]) : null;
             $styleValue = isset($value[1]) ? trim($value[1]) : null;
-            $styleValueString = (string) $styleValue;
+            $styleValueString = self::cssUnescape((string) $styleValue);
 
             if (!$styleName) {
                 continue;
@@ -1112,17 +1092,6 @@ class Html extends BaseReader
 
                     break;
 
-                case 'direction':
-                    if ($styleValue === 'rtl') {
-                        $cellStyle->getAlignment()
-                            ->setReadOrder(Alignment::READORDER_RTL);
-                    } elseif ($styleValue === 'ltr') {
-                        $cellStyle->getAlignment()
-                            ->setReadOrder(Alignment::READORDER_LTR);
-                    }
-
-                    break;
-
                 case 'font-weight':
                     if ($styleValue === 'bold' || $styleValue >= 500) {
                         $cellStyle->getFont()->setBold(true);
@@ -1138,7 +1107,8 @@ class Html extends BaseReader
                     break;
 
                 case 'font-family':
-                    $cellStyle->getFont()->setName(str_replace('\'', '', $styleValueString));
+                    $cellStyle->getFont()
+                        ->setName(trim($styleValueString, "'"));
 
                     break;
 
@@ -1192,16 +1162,24 @@ class Html extends BaseReader
                     break;
 
                 case 'text-indent':
-                    $indentDimension = new CssDimension($styleValueString);
-                    $indent = $indentDimension
-                        ->toUnit(CssDimension::UOM_PIXELS);
                     $cellStyle->getAlignment()->setIndent(
-                        (int) ($indent / Alignment::INDENT_UNITS_TO_PIXELS)
+                        (int) str_replace(['px'], '', $styleValueString)
                     );
 
                     break;
             }
         }
+    }
+
+    /** @param string[] $matches */
+    private static function replaceCssEscaped(array $matches): string
+    {
+        return mb_chr((int) hexdec($matches[1]));
+    }
+
+    private static function cssUnescape(string $convert): string
+    {
+        return preg_replace_callback('/\\\([0-9a-fA-F]+) ?/', self::replaceCssEscaped(...), $convert) ?? 'unparseable';
     }
 
     /**
@@ -1217,7 +1195,6 @@ class Html extends BaseReader
         return HelperHtml::colourNameLookup($value);
     }
 
-    /** @param string[] $attributes */
     private function insertImage(Worksheet $sheet, string $column, int $row, array $attributes): void
     {
         if (!isset($attributes['src'])) {
@@ -1226,7 +1203,7 @@ class Html extends BaseReader
         $styleArray = self::getStyleArray($attributes);
 
         $src = $attributes['src'];
-        if (!str_starts_with($src, 'data:')) {
+        if (substr($src, 0, 5) !== 'data:') {
             $src = urldecode($src);
         }
         $width = isset($attributes['width']) ? (float) $attributes['width'] : ($styleArray['width'] ?? null);
@@ -1248,8 +1225,6 @@ class Html extends BaseReader
             $drawing->setName($name);
         }
 
-        /** @var null|scalar $width */
-        /** @var null|scalar $height */
         if ($width) {
             if ($height) {
                 $drawing->setWidthAndHeight((int) $width, (int) $height);
@@ -1274,18 +1249,8 @@ class Html extends BaseReader
                 $drawing->setOpacity((int) ($opacity * 100000));
             }
         }
-        /** @var string */
-        $transform = $styleArray['transform'] ?? '';
-        if (Preg::isMatch('/rotate[(](-?\d{1,3})deg[)]$/', $transform, $matches)) {
-            $drawing->setRotation((int) $matches[1]);
-        }
     }
 
-    /**
-     * @param string[] $attributes
-     *
-     * @return mixed[]
-     */
     private static function getStyleArray(array $attributes): array
     {
         $styleArray = [];
@@ -1297,16 +1262,16 @@ class Html extends BaseReader
                     $arrayKey = trim($value[0]);
                     $arrayValue = trim($value[1]);
                     if ($arrayKey === 'width') {
-                        if (str_ends_with($arrayValue, 'px')) {
+                        if (substr($arrayValue, -2) === 'px') {
                             $arrayValue = (string) (((float) substr($arrayValue, 0, -2)));
                         } else {
-                            $arrayValue = (new CssDimension($arrayValue))->toUnit(CssDimension::UOM_PIXELS);
+                            $arrayValue = (new CssDimension($arrayValue))->width();
                         }
                     } elseif ($arrayKey === 'height') {
-                        if (str_ends_with($arrayValue, 'px')) {
+                        if (substr($arrayValue, -2) === 'px') {
                             $arrayValue = substr($arrayValue, 0, -2);
                         } else {
-                            $arrayValue = (new CssDimension($arrayValue))->toUnit(CssDimension::UOM_PIXELS);
+                            $arrayValue = (new CssDimension($arrayValue))->height();
                         }
                     }
                     $styleArray[$arrayKey] = $arrayValue;
@@ -1334,7 +1299,6 @@ class Html extends BaseReader
         'thick' => Border::BORDER_THICK,
     ];
 
-    /** @return array<string, string> */
     public static function getBorderMappings(): array
     {
         return self::BORDER_MAPPINGS;
@@ -1377,13 +1341,11 @@ class Html extends BaseReader
 
     /**
      * Return worksheet info (Name, Last Column Letter, Last Column Index, Total Rows, Total Columns).
-     *
-     * @return array<int, array{worksheetName: string, lastColumnLetter: string, lastColumnIndex: int, totalRows: int, totalColumns: int, sheetState: string}>
      */
     public function listWorksheetInfo(string $filename): array
     {
         $info = [];
-        $spreadsheet = $this->newSpreadsheet();
+        $spreadsheet = new Spreadsheet();
         $this->loadIntoExisting($filename, $spreadsheet);
         foreach ($spreadsheet->getAllSheets() as $sheet) {
             $newEntry = ['worksheetName' => $sheet->getTitle()];
@@ -1391,7 +1353,6 @@ class Html extends BaseReader
             $newEntry['lastColumnIndex'] = Coordinate::columnIndexFromString($sheet->getHighestDataColumn()) - 1;
             $newEntry['totalRows'] = $sheet->getHighestDataRow();
             $newEntry['totalColumns'] = $newEntry['lastColumnIndex'] + 1;
-            $newEntry['sheetState'] = Worksheet::SHEETSTATE_VISIBLE;
             $info[] = $newEntry;
         }
         $spreadsheet->disconnectWorksheets();

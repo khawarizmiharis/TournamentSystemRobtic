@@ -62,7 +62,7 @@ class File
                 $zip = new ZipArchive();
                 $res = $zip->open($zipFile);
                 if ($res === true) {
-                    $returnValue = ($zip->getFromName($archiveFile) !== false);
+                    $returnValue = $zip->statName($archiveFile) !== false;
                     $zip->close();
 
                     return $returnValue;
@@ -78,34 +78,24 @@ class File
     /**
      * Returns canonicalized absolute pathname, also for ZIP archives.
      */
-    public static function realpath(string $filename): string
+    public static function realpath(string $filename, bool $trimLeadingSlash = false): string
     {
-        // Returnvalue
-        $returnValue = '';
-
-        // Try using realpath()
-        if (file_exists($filename)) {
-            $returnValue = realpath($filename) ?: '';
+        if ($trimLeadingSlash && substr($filename, 0, 1) === '/') { // Apache POI
+            $filename = substr($filename, 1);
         }
+        $pathArray = Preg::split('~[/\\\]~', $filename);
+        while (in_array('..', $pathArray, true) && $pathArray[0] !== '..') {
+            $iMax = count($pathArray);
+            for ($i = 1; $i < $iMax; ++$i) {
+                if ($pathArray[$i] === '..') {
+                    array_splice($pathArray, $i - 1, 2);
 
-        // Found something?
-        if ($returnValue === '') {
-            $pathArray = explode('/', $filename);
-            while (in_array('..', $pathArray) && $pathArray[0] != '..') {
-                $iMax = count($pathArray);
-                for ($i = 1; $i < $iMax; ++$i) {
-                    if ($pathArray[$i] == '..') {
-                        array_splice($pathArray, $i - 1, 2);
-
-                        break;
-                    }
+                    break;
                 }
             }
-            $returnValue = implode('/', $pathArray);
         }
 
-        // Return
-        return $returnValue;
+        return implode('/', $pathArray);
     }
 
     /**
@@ -131,7 +121,12 @@ class File
 
     public static function temporaryFilename(): string
     {
-        return tempnam(self::sysGetTempDir(), 'phpspreadsheet') ?: throw new Exception('Could not create temporary file');
+        $filename = tempnam(self::sysGetTempDir(), 'phpspreadsheet');
+        if ($filename === false) {
+            throw new Exception('Could not create temporary file');
+        }
+
+        return $filename;
     }
 
     /**
@@ -139,10 +134,10 @@ class File
      * Note that many protocols, including http and zip, will already
      * return false for is_file.
      * A whitelist of protocols may be added if needed in future.
-     * data: is intentionally allowed (see #4823); callers needing strict
+     * data: is intentionally allowed; callers needing strict
      * on-disk-only semantics must validate $filename themselves.
      */
-    public static function prohibitWrappers(string $filename): void
+    public static function prohibitwrappers(string $filename): void
     {
         if (
             Preg::IsMatch('~^phar://~i', $filename)
@@ -160,8 +155,11 @@ class File
      */
     public static function assertFile(string $filename, string $zipMember = ''): void
     {
-        self::prohibitWrappers($filename);
-        if (!is_file($filename) || !is_readable($filename)) {
+        self::prohibitwrappers($filename);
+        // http fails is_file automatically - so ftp should fail immediately too.
+        // Note that we will already have failed if there
+        // are whitespace or control characters in the protocol.
+        if (self::startsWithProtocol($filename) || !is_file($filename) || !is_readable($filename)) {
             throw new ReaderException('File "' . $filename . '" does not exist or is not readable.');
         }
 
@@ -183,8 +181,11 @@ class File
      */
     public static function testFileNoThrow(string $filename, ?string $zipMember = null): bool
     {
-        self::prohibitWrappers($filename);
-        if (!is_file($filename) || !is_readable($filename)) {
+        self::prohibitwrappers($filename);
+        // http fails is_file automatically - so ftp should fail immediately too.
+        // Note that we will already have failed if there
+        // are whitespace or control characters in the protocol.
+        if (self::startsWithProtocol($filename) || !is_file($filename) || !is_readable($filename)) {
             return false;
         }
         if ($zipMember === null) {
@@ -204,5 +205,12 @@ class File
         $zipfile = "zip://$filename#" . str_replace('/', '\\', $zipMember);
 
         return self::fileExists($zipfile);
+    }
+
+    private static function startsWithProtocol(string $filename): bool
+    {
+        // Whitespace and control characters have already been rejected by prohibitWrappers.
+        // {2,} assures that Windows drives don't match.
+        return Preg::isMatch('/^([\w.]){2,}:/', $filename);
     }
 }

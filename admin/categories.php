@@ -376,6 +376,12 @@ $title = "Kelola Kategori Pertandingan | Robotic Competition";
             white-space: nowrap;
         }
 
+        .table-categories th:last-child,
+        .table-categories td:last-child {
+            padding-left: 8px;
+            padding-right: 8px;
+        }
+
         .table-categories td {
             padding: 14px 16px;
             vertical-align: middle;
@@ -545,7 +551,7 @@ $title = "Kelola Kategori Pertandingan | Robotic Competition";
                         <th>Kategori</th>
                         <th>Format Tanding</th>
                         <th class="text-center">Peserta</th>
-                        <th style="width: 140px;" class="text-center">Aksi</th>
+                        <th style="width: 110px;" class="text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -582,7 +588,7 @@ $title = "Kelola Kategori Pertandingan | Robotic Competition";
                                 </td>
                                 <td class="text-center">
                                     <div class="d-inline-flex gap-1">
-                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 btn-edit-category" 
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 btn-edit-category"
                                             data-id="<?= $c['id'] ?>"
                                             data-nama="<?= htmlspecialchars($c['nama'], ENT_QUOTES) ?>"
                                             data-use-bracket="<?= (int)$c['use_bracket'] ?>"

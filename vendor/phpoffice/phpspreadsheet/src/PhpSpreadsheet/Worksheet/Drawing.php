@@ -25,6 +25,8 @@ class Drawing extends BaseDrawing
      */
     private bool $isUrl;
 
+    private bool $throwWhenTesting = false;
+
     /**
      * Create a new Drawing.
      */
@@ -59,9 +61,6 @@ class Drawing extends BaseDrawing
      */
     public function getExtension(): string
     {
-        if (Preg::isMatch('~^data:image/([^;]+);base64,~', $this->path, $matches)) {
-            return $matches[1];
-        }
         $exploded = explode('.', basename($this->path));
 
         return $exploded[count($exploded) - 1];
@@ -118,12 +117,14 @@ class Drawing extends BaseDrawing
             }
         // Check if a URL has been passed. https://stackoverflow.com/a/2058596/1252979
         } elseif (
-            filter_var($path, FILTER_VALIDATE_URL)
-            || Preg::isMatch('~^phar://~i', $path)
-            || (Preg::isMatch('/^([\w.\s\x00-\x1f]+):/', $path) && !Preg::isMatch('/^([\w.]+):/', $path))
+            Preg::isMatch('/^([\w.\s\x00-\x1f]+):/', $path)
+            && !Preg::isMatch('~^[a-zA-Z]:~', $path)
         ) {
             if (!Preg::isMatch('/^(http|https|file|ftp|s3):/', $path)) {
                 throw new PhpSpreadsheetException('Invalid protocol for linked drawing');
+            }
+            if ($this->throwWhenTesting) {
+                throw new PhpSpreadsheetException('Deliberate exception on url path');
             }
             if (!$allowExternal) {
                 return $this;
@@ -139,6 +140,7 @@ class Drawing extends BaseDrawing
             if (str_starts_with($path, 'https:') || str_starts_with($path, 'http:')) {
                 $ctxArray = [
                     'http' => [
+                        'follow_location' => 0,
                         'user_agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
                         'header' => [
                             //'Connection: keep-alive', // unacceptable performance
@@ -166,6 +168,9 @@ class Drawing extends BaseDrawing
                 }
             }
         } else {
+            if ($this->throwWhenTesting) {
+                throw new PhpSpreadsheetException('Deliberate exception on local file path');
+            }
             $exists = @file_exists($path);
             if ($exists !== false && $this->isImage($path)) {
                 $this->path = $path;
@@ -208,6 +213,20 @@ class Drawing extends BaseDrawing
     }
 
     /**
+     * Set isURL.
+     *
+     * @return $this
+     *
+     * @deprecated 3.7.0 not needed, property is set by setPath
+     */
+    public function setIsURL(bool $isUrl): self
+    {
+        $this->isUrl = $isUrl;
+
+        return $this;
+    }
+
+    /**
      * Get hash code.
      *
      * @return string Hash code
@@ -234,7 +253,7 @@ class Drawing extends BaseDrawing
     }
 
     /**
-     * Get Image file extension for Save.
+     * Get Image file extention for Save.
      */
     public function getImageFileExtensionForSave(bool $includeDot = true): string
     {
@@ -257,5 +276,11 @@ class Drawing extends BaseDrawing
         }
 
         return image_type_to_mime_type(self::IMAGE_TYPES_CONVERTION_MAP[$this->type]);
+    }
+
+    /** @internal */
+    public function setThrowWhenTesting(bool $throwWhenTesting): void
+    {
+        $this->throwWhenTesting = $throwWhenTesting;
     }
 }

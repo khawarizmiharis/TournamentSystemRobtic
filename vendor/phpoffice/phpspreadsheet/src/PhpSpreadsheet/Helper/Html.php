@@ -7,13 +7,15 @@ use DOMDocument;
 use DOMElement;
 use DOMNode;
 use DOMText;
+use PhpOffice\PhpSpreadsheet\Reader\Csv;
+use PhpOffice\PhpSpreadsheet\Reader\Security\XmlScanner;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use PhpOffice\PhpSpreadsheet\Style\Color;
 use PhpOffice\PhpSpreadsheet\Style\Font;
 
 class Html
 {
-    protected const COLOUR_MAP = [
+    private const COLOUR_MAP = [
         'aliceblue' => 'f0f8ff',
         'antiquewhite' => 'faebd7',
         'antiquewhite1' => 'ffefdb',
@@ -552,12 +554,45 @@ class Html
     private bool $strikethrough = false;
 
     /** @var callable[] */
-    protected array $startTagCallbacks;
+    private array $startTagCallbacks = [
+        'font' => [self::class, 'startFontTag'],
+        'b' => [self::class, 'startBoldTag'],
+        'strong' => [self::class, 'startBoldTag'],
+        'i' => [self::class, 'startItalicTag'],
+        'em' => [self::class, 'startItalicTag'],
+        'u' => [self::class, 'startUnderlineTag'],
+        'ins' => [self::class, 'startUnderlineTag'],
+        'del' => [self::class, 'startStrikethruTag'],
+        's' => [self::class, 'startStrikethruTag'],
+        'sup' => [self::class, 'startSuperscriptTag'],
+        'sub' => [self::class, 'startSubscriptTag'],
+        'ul' => [self::class, 'ulOlTag'],
+        'ol' => [self::class, 'ulOlTag'],
+    ];
 
     /** @var callable[] */
-    protected array $endTagCallbacks;
+    private array $endTagCallbacks = [
+        'font' => [self::class, 'endFontTag'],
+        'b' => [self::class, 'endBoldTag'],
+        'strong' => [self::class, 'endBoldTag'],
+        'i' => [self::class, 'endItalicTag'],
+        'em' => [self::class, 'endItalicTag'],
+        'u' => [self::class, 'endUnderlineTag'],
+        'ins' => [self::class, 'endUnderlineTag'],
+        'del' => [self::class, 'endStrikethruTag'],
+        's' => [self::class, 'endStrikethruTag'],
+        'sup' => [self::class, 'endSuperscriptTag'],
+        'sub' => [self::class, 'endSubscriptTag'],
+        'br' => [self::class, 'breakTag'],
+        'p' => [self::class, 'breakTag'],
+        'h1' => [self::class, 'breakTag'],
+        'h2' => [self::class, 'breakTag'],
+        'h3' => [self::class, 'breakTag'],
+        'h4' => [self::class, 'breakTag'],
+        'h5' => [self::class, 'breakTag'],
+        'h6' => [self::class, 'breakTag'],
+    ];
 
-    /** @var mixed[] */
     private array $stack = [];
 
     public string $stringData = '';
@@ -565,48 +600,6 @@ class Html
     private RichText $richTextObject;
 
     private bool $preserveWhiteSpace = false;
-
-    public function __construct()
-    {
-        if (!isset($this->startTagCallbacks)) {
-            $this->startTagCallbacks = [
-                'font' => $this->startFontTag(...),
-                'b' => $this->startBoldTag(...),
-                'strong' => $this->startBoldTag(...),
-                'i' => $this->startItalicTag(...),
-                'em' => $this->startItalicTag(...),
-                'u' => $this->startUnderlineTag(...),
-                'ins' => $this->startUnderlineTag(...),
-                'del' => $this->startStrikethruTag(...),
-                's' => $this->startStrikethruTag(...),
-                'sup' => $this->startSuperscriptTag(...),
-                'sub' => $this->startSubscriptTag(...),
-            ];
-        }
-        if (!isset($this->endTagCallbacks)) {
-            $this->endTagCallbacks = [
-                'font' => $this->endFontTag(...),
-                'b' => $this->endBoldTag(...),
-                'strong' => $this->endBoldTag(...),
-                'i' => $this->endItalicTag(...),
-                'em' => $this->endItalicTag(...),
-                'u' => $this->endUnderlineTag(...),
-                'ins' => $this->endUnderlineTag(...),
-                'del' => $this->endStrikethruTag(...),
-                's' => $this->endStrikethruTag(...),
-                'sup' => $this->endSuperscriptTag(...),
-                'sub' => $this->endSubscriptTag(...),
-                'br' => $this->breakTag(...),
-                'p' => $this->breakTag(...),
-                'h1' => $this->breakTag(...),
-                'h2' => $this->breakTag(...),
-                'h3' => $this->breakTag(...),
-                'h4' => $this->breakTag(...),
-                'h5' => $this->breakTag(...),
-                'h6' => $this->breakTag(...),
-            ];
-        }
-    }
 
     private function initialise(): void
     {
@@ -624,13 +617,15 @@ class Html
     public function toRichTextObject(string $html, bool $preserveWhiteSpace = false): RichText
     {
         $this->initialise();
+        $scanner = new XmlScanner(XmlScanner::HTML_PATTERN);
+        $html = $scanner->scan($html);
 
         //    Create a new DOM object
         $dom = new DOMDocument();
-        //    Load the HTML file into the DOM object
-        //  Note the use of error suppression, because typically this will be an html fragment, so not fully valid markup
-        $prefix = '<?xml encoding="UTF-8">';
-        @$dom->loadHTML($prefix . $html, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+
+        // Start with UTF-8 BOM so that loadHTML below will use correct charset
+        $loadString = Csv::UTF8_BOM . $html;
+        @$dom->loadHTML($loadString, LIBXML_HTML_NODEFDTD);
         //    Discard excess white space
         $dom->preserveWhiteSpace = false;
 
@@ -712,31 +707,30 @@ class Html
 
     public static function colourNameLookup(string $colorName): string
     {
-        /** @var string[] */
-        $temp = static::COLOUR_MAP;
-
-        return $temp[$colorName] ?? '';
+        return self::COLOUR_MAP[$colorName] ?? '';
     }
 
     protected function startFontTag(DOMElement $tag): void
     {
-        $attrs = $tag->attributes ?? [];
-        /** @var DOMAttr $attribute */
-        foreach ($attrs as $attribute) {
-            $attributeName = strtolower($attribute->name);
-            $attributeName = preg_replace('/^html:/', '', $attributeName) ?? $attributeName; // in case from Xml spreadsheet
-            $attributeValue = $attribute->value;
+        $attrs = $tag->attributes;
+        if ($attrs !== null) {
+            /** @var DOMAttr $attribute */
+            foreach ($attrs as $attribute) {
+                $attributeName = strtolower($attribute->name);
+                $attributeName = preg_replace('/^html:/', '', $attributeName) ?? $attributeName; // in case from Xml spreadsheet
+                $attributeValue = $attribute->value;
 
-            if ($attributeName === 'color') {
-                if (preg_match('/rgb\s*\(/', $attributeValue)) {
-                    $this->$attributeName = $this->rgbToColour($attributeValue);
-                } elseif (str_starts_with(trim($attributeValue), '#')) {
-                    $this->$attributeName = ltrim($attributeValue, '#');
+                if ($attributeName == 'color') {
+                    if (preg_match('/rgb\s*\(/', $attributeValue)) {
+                        $this->$attributeName = $this->rgbToColour($attributeValue);
+                    } elseif (str_starts_with(trim($attributeValue), '#')) {
+                        $this->$attributeName = ltrim($attributeValue, '#');
+                    } else {
+                        $this->$attributeName = static::colourNameLookup($attributeValue);
+                    }
                 } else {
-                    $this->$attributeName = static::colourNameLookup($attributeValue);
+                    $this->$attributeName = $attributeValue;
                 }
-            } elseif ($attributeName === 'face' || $attributeName === 'size') {
-                $this->$attributeName = $attributeValue;
             }
         }
     }
@@ -806,6 +800,13 @@ class Html
         $this->strikethrough = false;
     }
 
+    protected function ulOlTag(): void
+    {
+        if (substr($this->stringData, -1) !== "\n") {
+            $this->breakTag();
+        }
+    }
+
     public function breakTag(): void
     {
         $this->stringData .= "\n";
@@ -841,7 +842,9 @@ class Html
     {
         if (isset($callbacks[$callbackTag])) {
             $elementHandler = $callbacks[$callbackTag];
-            call_user_func($elementHandler, $element, $this);
+            if (is_callable($elementHandler)) {
+                call_user_func($elementHandler, $element, $this);
+            }
         }
     }
 
