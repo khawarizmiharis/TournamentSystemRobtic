@@ -1,0 +1,28 @@
+# Arsip & file kompresi
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# Log & debug
+*.log
+logs/
+error_log
+
+# Konfigurasi lokal & environment
+.env
+.env.local
+.env.*.local
+config/database.local.php
+
+# IDE, editor, & OS
+.vscode/
+.idea/
+.obsidian/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Folder sementara
+scratch/
+tmp/

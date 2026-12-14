@@ -1327,3 +1327,12 @@ function getKategoriOptions()
     return $options;
 
 }
+
+
+/**
+ * Path dinamis ke template Excel di folder root helpers/
+ */
+function getReportExcelTemplatePath()
+{
+    return __DIR__ . '/template_excel.xlsx';
+}
