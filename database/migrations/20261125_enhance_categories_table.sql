@@ -1,17 +1,22 @@
--- Migration: Enhance categories table with description, icon, and timestamps
+-- Migration: Enhance categories table with description, icon, and timestamps (Idempotent)
 -- Date: 2026-11-25
 
-ALTER TABLE `categories`
-  ADD COLUMN IF NOT EXISTS `deskripsi` TEXT NULL AFTER `use_bracket`,
-  ADD COLUMN IF NOT EXISTS `icon` VARCHAR(50) DEFAULT 'fa-robot' AFTER `deskripsi`,
-  ADD COLUMN IF NOT EXISTS `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER `created_at`;
+SET @col_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories' AND COLUMN_NAME = 'deskripsi');
+SET @sql := IF(@col_exists = 0, 'ALTER TABLE `categories` ADD COLUMN `deskripsi` TEXT NULL AFTER `use_bracket`', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- Pastikan kategori Innovative Challenge terdaftar jika belum ada
+SET @col_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories' AND COLUMN_NAME = 'icon');
+SET @sql := IF(@col_exists = 0, 'ALTER TABLE `categories` ADD COLUMN `icon` VARCHAR(50) DEFAULT ''fa-robot'' AFTER `deskripsi`', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories' AND COLUMN_NAME = 'updated_at');
+SET @sql := IF(@col_exists = 0, 'ALTER TABLE `categories` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER `created_at`', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
 INSERT INTO `categories` (`nama`, `slug`, `use_bracket`, `deskripsi`, `icon`)
 SELECT 'Innovative Challenge', 'innovative-challenge', 0, 'Kompetisi perancangan ide inovasi robotika dan tantangan teknologi aplikatif.', 'fa-lightbulb'
 WHERE NOT EXISTS (SELECT 1 FROM `categories` WHERE `slug` = 'innovative-challenge');
 
--- Perbarui ikon dan deskripsi bawaan untuk kategori yang sudah ada
 UPDATE `categories` SET `icon` = 'fa-cubes', `deskripsi` = 'Kategori perakitan robot cepat dan tepat untuk tingkat Sekolah Dasar.' WHERE `slug` = 'fastbuilding-sd' AND (`icon` IS NULL OR `icon` = 'fa-robot');
 UPDATE `categories` SET `icon` = 'fa-cube', `deskripsi` = 'Kategori perakitan konstruksi robot dasar untuk tingkat Taman Kanak-Kanak.' WHERE `slug` = 'fastbuilding-tk' AND (`icon` IS NULL OR `icon` = 'fa-robot');
 UPDATE `categories` SET `icon` = 'fa-route', `deskripsi` = 'Kompetisi robot pengikut garis berkecepatan tinggi dengan sensor presisi untuk usia 12-18 tahun.' WHERE `slug` = 'line-follower' AND (`icon` IS NULL OR `icon` = 'fa-robot');

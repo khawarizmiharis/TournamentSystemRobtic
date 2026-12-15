@@ -54,7 +54,14 @@ CREATE TABLE `categories` (
   `nama` varchar(255) NOT NULL,
   `slug` varchar(150) NOT NULL,
   `use_bracket` tinyint(1) NOT NULL DEFAULT 0,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+  `evaluation_type` enum('assessment','match_score') NOT NULL DEFAULT 'match_score',
+  `bracket_mode` enum('none','group','knockout','group_knockout') NOT NULL DEFAULT 'none',
+  `participant_table` varchar(120) DEFAULT NULL,
+  `bracket_key` varchar(150) DEFAULT NULL,
+  `deskripsi` text DEFAULT NULL,
+  `icon` varchar(50) DEFAULT 'fa-robot',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -75,18 +82,19 @@ CREATE TABLE `bracket_category_state` (
 -- Dumping data untuk tabel `categories`
 --
 
-INSERT INTO `categories` (`id`, `nama`, `slug`, `use_bracket`, `created_at`) VALUES
-(1, 'Fast Building SD', 'fastbuilding-sd', 0, '2026-07-20 06:55:16'),
-(2, 'Fast Building TK', 'fastbuilding-tk', 0, '2026-07-20 06:55:16'),
-(3, 'Line Follower | 12-18 Tahun', 'line-follower', 0, '2026-07-20 06:55:16'),
-(4, 'Creative Innovation Tingkat SD/MI', 'creative-innovation-sd', 0, '2026-07-20 06:55:16'),
-(5, 'Creative Innovation Tingkat SMP', 'creative-innovation-smp', 0, '2026-07-20 06:55:16'),
-(6, 'Creative Innovation Tingkat SMA/MA', 'creative-innovation-sma', 0, '2026-07-20 06:55:16'),
-(7, 'Robot Soccer Open Senior | 12-18 Tahun', 'robot-soccer-open-senior', 1, '2026-07-20 06:55:16'),
-(8, 'Robot Soccer Junior Tingkat SD/MI', 'robot-soccer-junior', 1, '2026-07-20 06:55:16'),
-(9, 'Sumo 1 Kg', 'sumo-1kg', 1, '2026-07-20 06:55:16'),
-(10, 'Sumo Basic', 'sumo-basic', 1, '2026-07-20 06:55:16'),
-(11, 'Coding Scratch SD', 'coding-scratch-sd', 0, '2026-07-20 06:55:16');
+INSERT INTO `categories` (`id`, `nama`, `slug`, `use_bracket`, `evaluation_type`, `bracket_mode`, `participant_table`, `bracket_key`, `deskripsi`, `icon`, `created_at`) VALUES
+(1, 'Fast Building SD', 'fastbuilding-sd', 0, 'assessment', 'none', 'fast_building_sd', NULL, 'Kategori perakitan robot cepat dan tepat untuk tingkat Sekolah Dasar.', 'fa-cubes', '2026-07-20 06:55:16'),
+(2, 'Fast Building TK', 'fastbuilding-tk', 0, 'assessment', 'none', 'fast_building_tk', NULL, 'Kategori perakitan konstruksi robot dasar untuk tingkat Taman Kanak-Kanak.', 'fa-cube', '2026-07-20 06:55:16'),
+(3, 'Line Follower | 12-18 Tahun', 'line-follower', 0, 'assessment', 'none', 'line_follower', NULL, 'Kompetisi robot pengikut garis berkecepatan tinggi dengan sensor presisi untuk usia 12-18 tahun.', 'fa-route', '2026-07-20 06:55:16'),
+(4, 'Creative Innovation Tingkat SD/MI', 'creative-innovation-sd', 0, 'assessment', 'none', 'creative_innovation_sd', NULL, 'Pameran karya dan proyek inovasi robotika kreatif untuk tingkat SD/MI.', 'fa-lightbulb', '2026-07-20 06:55:16'),
+(5, 'Creative Innovation Tingkat SMP', 'creative-innovation-smp', 0, 'assessment', 'none', 'creative_innovation_smp', NULL, 'Proyek inovasi teknologi robotika dan otomatisasi untuk tingkat SMP.', 'fa-microchip', '2026-07-20 06:55:16'),
+(6, 'Creative Innovation Tingkat SMA/MA', 'creative-innovation-sma', 0, 'assessment', 'none', 'creative_innovation_sma', NULL, 'Inovasi teknologi terapan, AI, dan robotika cerdas untuk tingkat SMA/MA.', 'fa-brain', '2026-07-20 06:55:16'),
+(7, 'Robot Soccer Open Senior | 12-18 Tahun', 'robot-soccer-open-senior', 1, 'match_score', 'knockout', 'robot_soccer_open_senior', 'Robot Soccer Senior', 'Pertandingan sepak bola robot tingkat lanjut kategori senior usia 12-18 tahun.', 'fa-futbol', '2026-07-20 06:55:16'),
+(8, 'Robot Soccer Junior Tingkat SD/MI', 'robot-soccer-junior', 1, 'match_score', 'knockout', 'robot_soccer_junior', 'Robot Soccer Junior', 'Pertandingan sepak bola robotik kompetitif untuk tingkat SD/MI.', 'fa-futbol', '2026-07-20 06:55:16'),
+(9, 'Sumo 1 Kg', 'sumo-1kg', 1, 'match_score', 'group_knockout', 'sumo_1kg', 'Sumo 1 Kg', 'Kompetisi tarung robot sumo kelas berat 1 Kg dengan sistem bagan eliminasi.', 'fa-shield-halved', '2026-07-20 06:55:16'),
+(10, 'Sumo Basic', 'sumo-basic', 1, 'match_score', 'group', 'sumo_basic', 'Sumo Basic', 'Kompetisi pertarungan robot sumo kelas dasar dengan adu strategi dan dorongan sensorik.', 'fa-shield', '2026-07-20 06:55:16'),
+(11, 'Coding Scratch SD', 'coding-scratch-sd', 0, 'assessment', 'none', 'coding_scratch_sd', NULL, 'Kompetisi logika pemrograman animasi, game, dan algoritma menggunakan Scratch untuk SD.', 'fa-code', '2026-07-20 06:55:16'),
+(12, 'Innovative Challenge', 'innovative-challenge', 0, 'assessment', 'none', 'innovative_challenge', NULL, 'Kompetisi perancangan ide inovasi robotika dan tantangan teknologi aplikatif.', 'fa-lightbulb', '2026-07-20 06:55:16');
 
 -- --------------------------------------------------------
 
@@ -281,8 +289,9 @@ CREATE TABLE `group_matches` (
   `score1` int(11) DEFAULT 0,
   `score2` int(11) DEFAULT 0,
   `winner_id` int(11) DEFAULT NULL,
-  `status` enum('Belum','Selesai') DEFAULT 'Belum',
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+  `status` enum('Belum','Berlangsung','Selesai') DEFAULT 'Belum',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -352,8 +361,9 @@ CREATE TABLE `knockout_matches` (
   `score1` int(11) DEFAULT 0,
   `score2` int(11) DEFAULT 0,
   `winner_id` int(11) DEFAULT NULL,
-  `status` enum('Belum','Selesai') DEFAULT 'Belum',
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+  `status` enum('Belum','Berlangsung','Selesai') DEFAULT 'Belum',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -1020,7 +1030,7 @@ ALTER TABLE `admins`
 -- AUTO_INCREMENT untuk tabel `categories`
 --
 ALTER TABLE `categories`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=12;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=13;
 
 --
 -- AUTO_INCREMENT untuk tabel `coding_scratch_sd`
@@ -1150,6 +1160,68 @@ ALTER TABLE `sessions`
 --
 ALTER TABLE `teams`
   ADD CONSTRAINT `fk_teams_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON UPDATE CASCADE;
+
+--
+-- Struktur dari tabel `judges` (akun juri)
+--
+CREATE TABLE IF NOT EXISTS `judges` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nama` varchar(100) NOT NULL,
+  `username` varchar(50) NOT NULL,
+  `password` varchar(255) NOT NULL,
+  `email` varchar(150) DEFAULT NULL,
+  `status` enum('aktif','nonaktif') NOT NULL DEFAULT 'aktif',
+  `created_by` int(11) DEFAULT NULL,
+  `last_login_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_judges_username` (`username`),
+  UNIQUE KEY `uq_judges_email` (`email`),
+  KEY `idx_judges_status` (`status`),
+  KEY `fk_judges_created_by` (`created_by`),
+  CONSTRAINT `fk_judges_created_by` FOREIGN KEY (`created_by`) REFERENCES `admins` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Struktur dari tabel `session_schedule_configs` (konfigurasi jadwal sesi otomatis)
+--
+CREATE TABLE IF NOT EXISTS `session_schedule_configs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `category_table` varchar(120) NOT NULL,
+  `category_slug` varchar(150) NOT NULL DEFAULT '',
+  `start_time` time NOT NULL DEFAULT '08:00:00',
+  `slot_duration_minutes` int(11) NOT NULL DEFAULT 15,
+  `break_minutes` int(11) NOT NULL DEFAULT 5,
+  `max_per_session` int(11) NOT NULL DEFAULT 4,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `category_table` (`category_table`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Struktur dari tabel `assessment_scores` (penilaian kriteria juri untuk kategori assessment)
+--
+CREATE TABLE IF NOT EXISTS `assessment_scores` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `category_table` varchar(120) NOT NULL,
+  `category_slug` varchar(150) NOT NULL DEFAULT '',
+  `session_name` varchar(150) NOT NULL DEFAULT '',
+  `participant_id` int(11) NOT NULL,
+  `judge_id` int(11) DEFAULT NULL,
+  `kriteria_1` decimal(6,2) NOT NULL DEFAULT 0.00,
+  `kriteria_2` decimal(6,2) NOT NULL DEFAULT 0.00,
+  `kriteria_3` decimal(6,2) NOT NULL DEFAULT 0.00,
+  `skor_akhir` decimal(8,2) NOT NULL DEFAULT 0.00,
+  `catatan` varchar(255) DEFAULT NULL,
+  `status` enum('draft','completed') NOT NULL DEFAULT 'draft',
+  `completed_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_assessment_participant_session` (`category_table`, `participant_id`, `session_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

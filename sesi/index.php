@@ -136,6 +136,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
     $table        = $dataKategori['table'];
     $type         = $dataKategori['type'];
     $action       = $_POST['action'] ?? '';
+    $judgeId      = isset($_SESSION['judge_id']) ? (int) $_SESSION['judge_id'] : null;
+    $assessmentStatus = ($_POST['assessment_status'] ?? 'draft') === 'completed' ? 'completed' : 'draft';
 
     if ($action === 'auto_randomize_schedule') {
         if (!$isAdmin) {
@@ -182,6 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         'update_innovative',
         'update_creative',
         'update_coding_scratch',
+        'update_generic_assessment',
         'update_match',
     ];
     if (in_array($action, $scoringActions, true) && !$canScore) {
@@ -207,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         $stmt->bind_param("sdddi", $sesi, $kecepatan, $ketepatan, $skorAkhir, $id);
         $stmt->execute();
         saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [$kecepatan, $ketepatan]);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -229,6 +233,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         $stmt->bind_param("sdddi", $sesi, $waktuTercepat, $jumlahPoin, $skorAkhir, $id);
         $stmt->execute();
         saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [$waktuTercepat, $jumlahPoin]);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -255,6 +260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         $stmt->bind_param("sddddddi", $sesi, $ketepatanWiring, $inovatif, $kecepatanProgramming, $ketepatanProgramming, $demoPresentasi, $skorAkhir, $id);
         $stmt->execute();
         saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [$ketepatanWiring, $inovatif, $kecepatanProgramming]);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -291,6 +297,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
 
         $stmt->execute();
         saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [$orisinalitas, $aplikatif, $inovasi]);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -317,6 +324,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $kategori !== '') {
         $stmt->bind_param("sddddddi", $sesi, $kreativitasInovasi, $penguasaanMateri, $kesesuaianTema, $pemahamanProject, $demonstrasiPresentasi, $skorAkhir, $id);
         $stmt->execute();
         saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [$kreativitasInovasi, $penguasaanMateri, $kesesuaianTema]);
+
+        header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
+        exit;
+    }
+
+    // --------------------------------------------------------
+    // UPDATE PENILAIAN UMUM UNTUK KATEGORI SESI BARU
+    // --------------------------------------------------------
+    if ($action === 'update_generic_assessment' && $id > 0) {
+        $sesi = trim($_POST['sesi_pertandingan'] ?? '');
+        $skorAkhir = (float) ($_POST['skor_akhir'] ?? 0);
+        $catatan = trim($_POST['catatan'] ?? '');
+        $skorAkhir = max(0, min(100, $skorAkhir));
+
+        if (!isBaseTableExists($conn, $table)) {
+            http_response_code(500);
+            exit('Tabel peserta kategori tidak tersedia.');
+        }
+        $hasScoreColumn = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE 'skor_akhir'");
+        if (!$hasScoreColumn || $hasScoreColumn->num_rows === 0) {
+            $conn->query("ALTER TABLE `{$table}` ADD COLUMN `skor_akhir` decimal(10,2) NOT NULL DEFAULT 0.00 AFTER `sesi_pertandingan`");
+        }
+
+        $stmt = $conn->prepare("UPDATE `{$table}` SET `sesi_pertandingan` = ?, `skor_akhir` = ? WHERE `id` = ?");
+        $stmt->bind_param("sdi", $sesi, $skorAkhir, $id);
+        $stmt->execute();
+        $stmt->close();
+        saveMatchStartTime($conn, "session", $table, $id, $waktuMulai);
+        syncAssessmentScore($conn, $table, $kategori, $id, $judgeId, $skorAkhir, $sesi, $assessmentStatus, [0, 0, 0], $catatan);
 
         header("Location: index.php?kategori=" . urlencode($kategori) . "&status=updated");
         exit;
@@ -658,6 +695,20 @@ body{background:var(--src-bg);color:var(--src-text);}
         while ($row = $query->fetch_assoc()) {
             $rows[] = $row;
         }
+        $assessmentStatuses = [];
+        ensureAssessmentScoreSchema($conn);
+        $assessmentResult = $conn->prepare("
+            SELECT participant_id, status
+            FROM assessment_scores
+            WHERE category_table = ?
+        ");
+        $assessmentResult->bind_param("s", $table);
+        $assessmentResult->execute();
+        $assessmentRows = $assessmentResult->get_result();
+        while ($assessmentRow = $assessmentRows->fetch_assoc()) {
+            $assessmentStatuses[(int) $assessmentRow['participant_id']] = $assessmentRow['status'];
+        }
+        $assessmentResult->close();
         $scheduleTimes  = getMatchStartTimes($conn, "session", $table);
         $scheduleConfig = getSessionScheduleConfig($conn, $table, $kategori);
         ?>
@@ -787,6 +838,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                     <th>Ketepatan</th>
                                     <th class="text-center" style="width:90px;">Simpan</th>
                                     <th>Skor Akhir</th>
+                                    <th>Status</th>
                                     <th class="pe-4 text-center" style="width:90px;">Peringkat</th>
                                 </tr>
                             </thead>
@@ -820,11 +872,17 @@ body{background:var(--src-bg);color:var(--src-text);}
                                             </button>
                                         </td>
                                         <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td>
+                                            <select class="form-select form-select-sm inline-score-input" data-field="assessment_status" aria-label="Status penilaian">
+                                                <option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option>
+                                                <option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option>
+                                            </select>
+                                        </td>
                                         <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
-                                <tr class="no-data"><td colspan="9" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
+                                <tr class="no-data"><td colspan="10" class="text-center py-5 text-muted-greentech">Belum ada data peserta di kategori ini.</td></tr>
                             <?php endif; ?>
                             </tbody>
                         </table>
@@ -834,7 +892,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                             <thead><tr>
                                 <th class="ps-4" style="width:60px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Waktu Tercepat</th><th>Jumlah Poin</th><th class="text-center" style="width:90px;">Simpan</th>
-                                <th>Skor Akhir</th><th class="pe-4 text-center" style="width:90px;">Peringkat</th>
+                                <th>Skor Akhir</th><th>Status</th><th class="pe-4 text-center" style="width:90px;">Peringkat</th>
                             </tr></thead>
                             <tbody>
                             <?php if (count($rows) > 0): ?>
@@ -848,6 +906,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="jumlah_poin" value="<?= htmlspecialchars((string)($row['jumlah_poin'] ?? 0), ENT_QUOTES) ?>" min="0" step="0.01" data-id="<?= $row['id'] ?>"></td>
                                         <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_line_follower" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
                                         <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td><select class="form-select form-select-sm inline-score-input" data-field="assessment_status"><option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option><option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option></select></td>
                                         <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -863,7 +922,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                 <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Wiring<br><small>20%</small></th><th>Inovatif<br><small>25%</small></th><th>Kec. Prog<br><small>15%</small></th>
                                 <th>Ket. Prog<br><small>15%</small></th><th>Demo<br><small>25%</small></th>
-                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th>Status</th><th class="pe-4 text-center">Peringkat</th>
                             </tr></thead>
                             <tbody>
                             <?php if (count($rows) > 0): ?>
@@ -880,6 +939,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="demo_presentasi" value="<?= $row['demo_presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_innovative" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
                                         <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td><select class="form-select form-select-sm inline-score-input" data-field="assessment_status"><option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option><option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option></select></td>
                                         <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -896,7 +956,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                 <?php if ($type === 'creative_sma'): ?><th>Tema</th><?php endif; ?>
                                 <th>Orisinalitas<br><small>25%</small></th><th>Aplikatif<br><small>25%</small></th>
                                 <th>Inovasi<br><small>20%</small></th><th>Presentasi<br><small>30%</small></th>
-                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th>Status</th><th class="pe-4 text-center">Peringkat</th>
                             </tr></thead>
                             <tbody>
                             <?php if (count($rows) > 0): ?>
@@ -913,6 +973,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="presentasi" value="<?= $row['presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_creative" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
                                         <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td><select class="form-select form-select-sm inline-score-input" data-field="assessment_status"><option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option><option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option></select></td>
                                         <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -928,7 +989,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                 <th class="ps-4" style="width:50px;">No</th><th>Nama Peserta</th><th>Sekolah</th><th>Sesi / Waktu</th>
                                 <th>Kreativitas<br><small>20%</small></th><th>Materi<br><small>15%</small></th><th>Tema<br><small>15%</small></th>
                                 <th>Project<br><small>35%</small></th><th>Presentasi<br><small>15%</small></th>
-                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th class="pe-4 text-center">Peringkat</th>
+                                <th class="text-center" style="width:90px;">Simpan</th><th>Skor Akhir</th><th>Status</th><th class="pe-4 text-center">Peringkat</th>
                             </tr></thead>
                             <tbody>
                             <?php if (count($rows) > 0): ?>
@@ -945,6 +1006,7 @@ body{background:var(--src-bg);color:var(--src-text);}
                                         <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="demonstrasi_presentasi" value="<?= $row['demonstrasi_presentasi'] ?? 0 ?>" min="0" max="100" step="0.01"></td>
                                         <td class="text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_coding_scratch" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
                                         <td><span class="badge badge-score inline-skor-akhir"><?= number_format((float)($row['skor_akhir'] ?? 0), 2) ?></span></td>
+                                        <td><select class="form-select form-select-sm inline-score-input" data-field="assessment_status"><option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option><option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option></select></td>
                                         <td class="pe-4 text-center"><span class="badge badge-rank">-</span></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -1050,7 +1112,10 @@ body{background:var(--src-bg);color:var(--src-text);}
                                     <th>Nama Peserta</th>
                                     <th>Sekolah</th>
                                     <th>Sesi Pertandingan</th>
-                                    <th class="pe-4">Waktu Mulai</th>
+                                    <th>Waktu Mulai</th>
+                                    <th>Nilai Akhir</th>
+                                    <th>Status</th>
+                                    <th class="pe-4 text-center">Simpan</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1061,7 +1126,10 @@ body{background:var(--src-bg);color:var(--src-text);}
                                             <td><strong class="sesi-card-title"><?= htmlspecialchars($row['nama_peserta']) ?></strong></td>
                                             <td><?= htmlspecialchars($row['sekolah']) ?></td>
                                             <td><?= htmlspecialchars($row['sesi_pertandingan'] ?: 'Belum dijadwalkan') ?></td>
-                                            <td class="pe-4"><?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? 'Belum diatur') ?></td>
+                                            <td><input type="time" class="form-control form-control-sm inline-score-input" data-field="waktu_mulai" value="<?= htmlspecialchars($scheduleTimes[(int) $row['id']] ?? '', ENT_QUOTES) ?>"></td>
+                                            <td><input type="number" class="form-control form-control-sm inline-score-input" data-field="skor_akhir" value="<?= htmlspecialchars((string)($row['skor_akhir'] ?? 0), ENT_QUOTES) ?>" min="0" max="100" step="0.01"></td>
+                                            <td><select class="form-select form-select-sm inline-score-input" data-field="assessment_status"><option value="draft" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'draft' ? 'selected' : '' ?>>Draft</option><option value="completed" <?= ($assessmentStatuses[(int)$row['id']] ?? 'draft') === 'completed' ? 'selected' : '' ?>>Selesai</option></select></td>
+                                            <td class="pe-4 text-center"><button type="button" class="btn btn-greentech-accent btn-sm btn-save-inline" data-action="update_generic_assessment" data-id="<?= $row['id'] ?>"><i class="fas fa-save"></i></button></td>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php else: ?>
@@ -1811,6 +1879,9 @@ body{background:var(--src-bg);color:var(--src-text);}
             }
             if (action === 'update_match') {
                 return v('skor_peserta');
+            }
+            if (action === 'update_generic_assessment') {
+                return v('skor_akhir');
             }
             return 0;
         }

@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . "/config/database.php";
 require_once __DIR__ . "/includes/match_schedule.php";
+require_once __DIR__ . "/bracket/helper.php";
 
 startDueScheduledBracketMatches($conn);
 
@@ -218,44 +219,74 @@ function getPublicMatchScores(mysqli $conn): array
 
 function getPublicSessionScores(mysqli $conn): array
 {
-    $nonMatchCategories = [
-        "fast_building_sd" => "Fast Building SD",
-        "fast_building_tk" => "Fast Building TK",
-        "line_follower" => "Line Follower",
-        "innovative_challenge" => "Innovative Challenge",
-        "creative_innovation_sd" => "Creative Innovation SD",
-        "creative_innovation_smp" => "Creative Innovation SMP",
-        "creative_innovation_sma" => "Creative Innovation SMA",
-        "coding_scratch_sd" => "Coding Scratch SD"
-    ];
-
     $sessionScores = [];
-    foreach ($nonMatchCategories as $table => $catName) {
-        $query = $conn->query("
-            SELECT 
-                id,
-                nama_peserta,
-                sekolah,
-                COALESCE(NULLIF(sesi_pertandingan, ''), 'Sesi 1') AS stage,
-                skor_akhir,
-                updated_at
-            FROM `{$table}`
-            ORDER BY skor_akhir DESC, updated_at DESC
-        ");
-        if ($query) {
-            while ($row = $query->fetch_assoc()) {
-                $sessionScores[] = [
-                    "category" => $catName,
-                    "table" => $table,
-                    "id" => (int) $row["id"],
-                    "name" => (string) $row["nama_peserta"],
-                    "school" => (string) $row["sekolah"],
-                    "stage" => (string) $row["stage"],
-                    "score" => (float) ($row["skor_akhir"] ?? 0),
-                    "updatedAt" => (string) ($row["updated_at"] ?? "")
-                ];
-            }
+    ensureAssessmentScoreSchema($conn);
+
+    $categoryQuery = $conn->query("
+        SELECT nama, slug, participant_table
+        FROM categories
+        WHERE use_bracket = 0
+        ORDER BY id ASC
+    ");
+    if (!$categoryQuery) {
+        return $sessionScores;
+    }
+
+    while ($category = $categoryQuery->fetch_assoc()) {
+        $table = trim((string) ($category["participant_table"] ?? ""));
+        if ($table === "") {
+            $table = sanitizeParticipantTableName((string) $category["slug"]);
         }
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $table) || !isBaseTableExists($conn, $table)) {
+            continue;
+        }
+
+        $stmt = $conn->prepare("
+            SELECT
+                p.id,
+                p.nama_peserta,
+                p.sekolah,
+                COALESCE(NULLIF(a.session_name, ''), NULLIF(p.sesi_pertandingan, ''), 'Sesi Pertandingan') AS stage,
+                a.skor_akhir,
+                a.status,
+                a.kriteria_1,
+                a.kriteria_2,
+                a.kriteria_3,
+                a.catatan,
+                j.nama AS judge_name,
+                a.updated_at
+            FROM `{$table}` p
+            INNER JOIN assessment_scores a
+                ON a.category_table = ?
+               AND a.participant_id = p.id
+               AND a.status = 'completed'
+            LEFT JOIN judges j ON j.id = a.judge_id
+            ORDER BY a.skor_akhir DESC, a.updated_at DESC
+        ");
+        $stmt->bind_param("s", $table);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        while ($row = $result->fetch_assoc()) {
+            $sessionScores[] = [
+                "category" => (string) $category["nama"],
+                "table" => $table,
+                "id" => (int) $row["id"],
+                "name" => (string) $row["nama_peserta"],
+                "school" => (string) $row["sekolah"],
+                "stage" => (string) $row["stage"],
+                "score" => (float) ($row["skor_akhir"] ?? 0),
+                "status" => "Selesai",
+                "criteria" => [
+                    (float) ($row["kriteria_1"] ?? 0),
+                    (float) ($row["kriteria_2"] ?? 0),
+                    (float) ($row["kriteria_3"] ?? 0)
+                ],
+                "notes" => (string) ($row["catatan"] ?? ""),
+                "judge" => (string) ($row["judge_name"] ?? ""),
+                "updatedAt" => (string) ($row["updated_at"] ?? "")
+            ];
+        }
+        $stmt->close();
     }
     return $sessionScores;
 }
@@ -1167,7 +1198,7 @@ sort($distinctCategories);
                 <div class="section-heading text-center">
                     <span class="section-kicker"><i class="fa-solid fa-tower-broadcast me-1 text-danger"></i> Pantau Langsung</span>
                     <h2>Live Score Pertandingan &amp; Sesi</h2>
-                    <p>Skor setiap pertandingan dari sesi dan bagan diperbarui secara langsung saat admin menginput nilai.</p>
+                    <p>Hasil penilaian yang telah diselesaikan juri dan skor pertandingan diperbarui secara langsung.</p>
                 </div>
 
                 <div class="score-toolbar">
@@ -1544,7 +1575,10 @@ sort($distinctCategories);
             name.textContent = item.name;
             const sub = document.createElement("small");
             sub.className = "text-muted";
-            sub.textContent = item.school + " · " + item.category + " · " + item.stage;
+            sub.textContent = item.school + " · " + item.category + " · " + item.stage + " · " + (item.status || "Selesai");
+            if (item.judge) {
+                sub.textContent += " · " + item.judge;
+            }
             info.append(name, sub);
             left.append(rankBadge, info);
 
@@ -1625,7 +1659,7 @@ sort($distinctCategories);
             scoreGrid.classList.remove("d-none");
             scoreGrid.replaceChildren();
 
-            if (filteredMatches.length === 0) {
+            if (filteredMatches.length === 0 && filteredSessions.length === 0) {
                 const empty = document.createElement("div");
                 empty.className = "empty-score";
                 empty.innerHTML = '<i class="fa-regular fa-calendar-xmark fs-3 mb-2 d-block"></i>Tidak ada pertandingan yang sesuai dengan kategori/filter.';
@@ -1633,6 +1667,9 @@ sort($distinctCategories);
             } else {
                 const frag = document.createDocumentFragment();
                 filteredMatches.forEach(m => frag.append(createMatchCard(m)));
+                if (currentFilter === 'all' || currentFilter === 'scored') {
+                    filteredSessions.forEach((item, idx) => frag.append(createSessionCard(item, idx + 1)));
+                }
                 scoreGrid.append(frag);
             }
         }

@@ -59,6 +59,149 @@ function isBaseTableExists(mysqli $conn, string $table): bool
     return $exists;
 }
 
+function ensureAssessmentScoreSchema(mysqli $conn): bool
+{
+    $createSql = "
+        CREATE TABLE IF NOT EXISTS `assessment_scores` (
+            `id` int NOT NULL AUTO_INCREMENT,
+            `category_table` varchar(120) NOT NULL,
+            `category_slug` varchar(150) NOT NULL DEFAULT '',
+            `session_name` varchar(150) NOT NULL DEFAULT '',
+            `participant_id` int NOT NULL,
+            `judge_id` int DEFAULT NULL,
+            `kriteria_1` decimal(6,2) NOT NULL DEFAULT 0.00,
+            `kriteria_2` decimal(6,2) NOT NULL DEFAULT 0.00,
+            `kriteria_3` decimal(6,2) NOT NOT NULL DEFAULT 0.00,
+            `skor_akhir` decimal(8,2) NOT NULL DEFAULT 0.00,
+            `catatan` varchar(255) DEFAULT NULL,
+            `status` enum('draft','completed') NOT NULL DEFAULT 'draft',
+            `completed_at` datetime DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_assessment_participant_session` (`category_table`,`participant_id`,`session_name`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ";
+    // Keep CREATE TABLE syntax valid for deployments that have not run migrations.
+    $createSql = str_replace('NOT NOT NULL', 'NOT NULL', $createSql);
+    if (!$conn->query($createSql)) {
+        return false;
+    }
+
+    $columns = [
+        'category_slug' => "ALTER TABLE `assessment_scores` ADD COLUMN `category_slug` varchar(150) NOT NULL DEFAULT '' AFTER `category_table`",
+        'session_name' => "ALTER TABLE `assessment_scores` ADD COLUMN `session_name` varchar(150) NOT NULL DEFAULT '' AFTER `category_slug`",
+        'status' => "ALTER TABLE `assessment_scores` ADD COLUMN `status` enum('draft','completed') NOT NULL DEFAULT 'draft' AFTER `catatan`",
+        'completed_at' => "ALTER TABLE `assessment_scores` ADD COLUMN `completed_at` datetime DEFAULT NULL AFTER `status`",
+        'created_at' => "ALTER TABLE `assessment_scores` ADD COLUMN `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER `completed_at`",
+    ];
+    foreach ($columns as $column => $alterSql) {
+        $check = $conn->query("SHOW COLUMNS FROM `assessment_scores` LIKE '" . $column . "'");
+        if ($check && $check->num_rows === 0) {
+            if (!$conn->query($alterSql)) {
+                return false;
+            }
+        }
+    }
+
+    $indexes = $conn->query("SHOW INDEX FROM `assessment_scores`");
+    $hasOldUnique = false;
+    $hasSessionUnique = false;
+    if ($indexes) {
+        while ($index = $indexes->fetch_assoc()) {
+            if (($index['Key_name'] ?? '') === 'uniq_assessment_participant') {
+                $hasOldUnique = true;
+            }
+            if (($index['Key_name'] ?? '') === 'uniq_assessment_participant_session') {
+                $hasSessionUnique = true;
+            }
+        }
+    }
+    if ($hasOldUnique) {
+        $conn->query("ALTER TABLE `assessment_scores` DROP INDEX `uniq_assessment_participant`");
+    }
+    if (!$hasSessionUnique) {
+        $conn->query("ALTER TABLE `assessment_scores` ADD UNIQUE KEY `uniq_assessment_participant_session` (`category_table`,`participant_id`,`session_name`)");
+    }
+
+    return true;
+}
+
+function syncAssessmentScore(
+    mysqli $conn,
+    string $categoryTable,
+    string $categorySlug,
+    int $participantId,
+    ?int $judgeId,
+    float $finalScore,
+    string $sessionName,
+    string $status = 'draft',
+    array $criteria = [],
+    string $notes = ''
+): bool {
+    if (!ensureAssessmentScoreSchema($conn)) {
+        return false;
+    }
+
+    $categoryTable = preg_replace('/[^a-zA-Z0-9_]/', '', $categoryTable);
+    $sessionName = trim($sessionName);
+    $status = $status === 'completed' ? 'completed' : 'draft';
+    $completedAt = $status === 'completed' ? date('Y-m-d H:i:s') : null;
+    $k1 = (float) ($criteria[0] ?? 0);
+    $k2 = (float) ($criteria[1] ?? 0);
+    $k3 = (float) ($criteria[2] ?? 0);
+    $notes = trim($notes);
+
+    $delete = $conn->prepare("
+        DELETE FROM `assessment_scores`
+        WHERE `category_table` = ?
+          AND `participant_id` = ?
+          AND `session_name` <> ?
+    ");
+    if ($delete) {
+        $delete->bind_param("sis", $categoryTable, $participantId, $sessionName);
+        $delete->execute();
+        $delete->close();
+    }
+
+    $stmt = $conn->prepare("
+        INSERT INTO `assessment_scores`
+            (`category_table`,`category_slug`,`session_name`,`participant_id`,`judge_id`,`kriteria_1`,`kriteria_2`,`kriteria_3`,`skor_akhir`,`catatan`,`status`,`completed_at`)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+            `category_slug` = VALUES(`category_slug`),
+            `judge_id` = VALUES(`judge_id`),
+            `kriteria_1` = VALUES(`kriteria_1`),
+            `kriteria_2` = VALUES(`kriteria_2`),
+            `kriteria_3` = VALUES(`kriteria_3`),
+            `skor_akhir` = VALUES(`skor_akhir`),
+            `catatan` = VALUES(`catatan`),
+            `status` = VALUES(`status`),
+            `completed_at` = VALUES(`completed_at`)
+    ");
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param(
+        'sssiiddddsss',
+        $categoryTable,
+        $categorySlug,
+        $sessionName,
+        $participantId,
+        $judgeId,
+        $k1,
+        $k2,
+        $k3,
+        $finalScore,
+        $notes,
+        $status,
+        $completedAt
+    );
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok;
+}
+
 function ensureBracketParticipantTable(mysqli $conn, string $table, string $defaultCategoryName): bool
 {
     if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
